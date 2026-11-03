@@ -60,7 +60,7 @@ def test_start_wires_managed_openai_and_returns_shape(fake_env, monkeypatch):
     assert captured["llm"]["url"] == "https://api.openai.com/v1/chat/completions"
     assert captured["llm"]["params"]["model"] == "gpt-4o-mini"
     assert captured["llm"]["style"] == "openai"
-    assert "vendor" not in captured["llm"]  # managed OpenAI has no custom vendor key
+    assert captured["llm"]["vendor"] == "openai"  # SDK v3 always emits the vendor key
     assert captured["channel"] == "ch"
     assert captured["remote_uids"] == ["222"]
 
