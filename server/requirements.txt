@@ -4,6 +4,6 @@ requests>=2.31.0
 python-dotenv>=1.0.0
 # Pre-release build: 3.0.0a3 plus generate_client_token (AgoraIO/agora-agents-python PR 119).
 # Switch back to a PyPI version pin once that change is released.
-agora-agents @ https://github.com/AgoraIO/agora-agents-python/archive/13fafcec9956f7d1a330d98d7de67eb62322ff25.zip
+agora-agents @ https://github.com/AgoraIO/agora-agents-python/archive/2bda17e562f03f45f65184df6713a73111913097.zip
 # Enables httpx to route through a SOCKS proxy (e.g. all_proxy=socks5://...)
 socksio>=1.0.0

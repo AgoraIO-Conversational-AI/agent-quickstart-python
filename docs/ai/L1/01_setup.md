@@ -57,7 +57,7 @@ fastapi>=0.100.0
 uvicorn>=0.20.0
 requests>=2.31.0
 python-dotenv>=1.0.0
-agora-agents @ https://github.com/AgoraIO/agora-agents-python/archive/13fafcec9956f7d1a330d98d7de67eb62322ff25.zip
+agora-agents @ https://github.com/AgoraIO/agora-agents-python/archive/2bda17e562f03f45f65184df6713a73111913097.zip
 socksio>=1.0.0
 ```
 
