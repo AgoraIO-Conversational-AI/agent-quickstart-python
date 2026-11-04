@@ -64,6 +64,7 @@ server/                   # Python FastAPI backend
     agent.py              # Agent class: start, stop, vendor chain
   scripts/
     run_fake_server.py    # Patches Agent to a FakeAgent for smoke tests
+  tests/                  # pytest suite (no Agora cloud): conftest.py, test_agent.py, test_server.py
 ```
 
 ## Core Files Table
@@ -94,7 +95,6 @@ server/                   # Python FastAPI backend
 
 - **No `web/src/hooks/`** and **no `useAgoraConnection.ts`** — RTC/RTM orchestration lives in `LandingPage.tsx` and `ConversationComponent.tsx`.
 - **No `pyproject.toml`** — Python deps are pip + `requirements.txt`.
-- **No `tests/` directory** — Python verification is `py_compile` plus the bun-spawned smoke scripts.
 - **No `Makefile`** — `bun run …` is the canonical entry point.
 - **No `app/api/**/route.ts`** under `web/` — `verify-api-contracts.ts` enforces this.
 

@@ -26,7 +26,7 @@ Agora Cloud Services
 
 ```
 Frontend: GET /api/get_config
-  → Generate Token007 config for a user UID, agent UID, and channel
+  → Generate an RTC + RTM Token007 for a user UID, agent UID, and channel
   → Frontend joins RTC and logs into RTM
 ```
 
@@ -34,9 +34,9 @@ Frontend: GET /api/get_config
 
 ```
 Frontend: POST /api/startAgent { channelName, rtcUid, userUid }
-  → Build agent session
+  → Build a v3 ephemeral agent session (config not saved; US-only preview)
   → Scope remote_uids to the requesting user
-  → Start session and return agent_id
+  → Start session and return its session ID as agent_id
 ```
 
 ### 3. Conversation
@@ -44,7 +44,7 @@ Frontend: POST /api/startAgent { channelName, rtcUid, userUid }
 ```
 User audio → RTC
   → Managed ASR, LLM, and TTS pipeline
-  → Agent audio + RTM transcript events
+  → Agent audio + RTM transcript and state events (RTM is the only v3 data channel)
   → UIKit transcript and visualizer in the web app
 ```
 
@@ -52,7 +52,7 @@ User audio → RTC
 
 ```
 Frontend: POST /api/stopAgent { agentId }
-  → Stop session directly or through stateless fallback
+  → Stop session directly or through the stateless v3 session stop (already stopped counts as success)
   → Client cleans up RTC and RTM state
 ```
 
@@ -69,6 +69,8 @@ Frontend calls these as `/api/*`. Next rewrites those calls to `AGENT_BACKEND_UR
 ## Authentication
 
 Token007 (AccessToken2) — generated from `AGORA_APP_ID` + `AGORA_APP_CERTIFICATE` only. No API_KEY/API_SECRET needed. The SDK handles token generation and API auth internally.
+
+The token `/get_config` returns to the browser is RTC + RTM only (`generate_client_token`). It carries no ConvoAI service, so it cannot call the Conversational AI REST API; ConvoAI-service credentials stay server-side.
 
 ## Detailed Documentation
 

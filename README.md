@@ -36,6 +36,8 @@ Install the CLI (skip if already installed), scaffold the Python quickstart, ins
 
 If the agent does not join or transcripts do not appear, run **`agora project doctor --deep`** to check credentials, feature enablement, network reachability, and local env binding.
 
+> **Preview SDK:** this branch uses a pre-release `agora-agents` build (3.0.0a3 plus `generate_client_token`), installed from a GitHub commit archive until it reaches PyPI. Agents run as v3 ephemeral sessions, and the v3 session API preview is available only in the US region (`Area.US`). Agent metrics and error events are not delivered in this preview.
+
 ### Working from a clone of this repository
 
 Use this path if you already cloned **this** repo:
@@ -138,9 +140,9 @@ The browser talks to Next.js `/api/*` routes. In local mode, Next rewrites those
 ## How It Works
 
 1. Browser requests connection config from `/api/get_config`.
-2. Backend generates combined RTC+RTM config and returns channel + token.
+2. Backend generates an RTC + RTM client token (no ConvoAI service) and returns channel + token.
 3. Browser joins RTC/RTM and starts streaming audio.
-4. Browser calls `/api/startAgent`; backend starts the cloud agent session.
+4. Browser calls `/api/startAgent`; backend starts a v3 ephemeral agent session.
 5. Browser receives transcript and state updates over RTM, and `/api/stopAgent` ends the session.
 
 ## Repo Map

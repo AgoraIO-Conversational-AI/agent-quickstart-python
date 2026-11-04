@@ -28,9 +28,9 @@
 3. `ConversationComponent` mounts inside a dynamic `AgoraRTCProvider` (RTC client in `useRef` for StrictMode safety) and:
    - `useJoin` joins RTC.
    - `useLocalMicrophoneTrack` + `usePublish` start mic publishing.
-   - `AgoraVoiceAI.init({ rtcEngine, rtmEngine: rtmClient })` wires transcripts, state, metrics.
+   - `AgoraVoiceAI.init({ rtcEngine, rtmEngine: rtmClient })` wires transcripts, state, metrics. (v3 sessions deliver transcripts and state over RTM; metrics and agent error events are not delivered in the v3 preview, so those UI listeners stay idle.)
    - `subscribeMessage(channel_name)` opens the toolkit's RTM channel.
-4. End: `stopAgent(agentId)` → `POST /api/stopAgent` → FastAPI stops the agent. `rtmClient.logout()` follows.
+4. End: `stopAgent(agentId)` → `POST /api/stopAgent` → FastAPI stops the session (`agentId` carries the v3 session ID). `rtmClient.logout()` follows.
 5. Renewal: on RTC `token-privilege-will-expire`, the client fetches `getConfig()` twice (once for RTC uid, once for the stored `agoraData.uid`) and renews RTC + RTM separately.
 
 ## How `/api/*` Reaches FastAPI
@@ -63,12 +63,13 @@ If `AGENT_BACKEND_URL` is unset/empty, **no rewrites register** — the client c
 - All responses use the envelope `{ "code": 0, "msg": "success", "data": ... }`.
 - Errors funnel through `_to_http_error` → `HTTPException` (`ValueError → 400`, `RuntimeError → 500`, else `500`).
 - `uvicorn.run(app, host="0.0.0.0", port=PORT)` under `if __name__ == "__main__":`.
+- `get_config` treats missing, zero, and negative UIDs as "generate a usable UID" before minting an RTC + RTM client token with `generate_client_token` (no ConvoAI service, so the token cannot call the Conversational AI REST API).
 
 `server/src/agent.py`:
 
-- `get_config` treats missing, zero, and negative UIDs as "generate a usable UID" before minting an RTC+RTM token.
-- `Agent.start(channel_name, rtc_uid, user_uid)` uses the module-level `AsyncAgora` client, builds `AgoraAgent` from `agora-agents` (`agora_agent`), and creates an async session.
-- `Agent.stop(agent_id)` ends the session.
+- `Agent.__init__` builds one `AsyncAgora(area=Area.US, ...)` client; the v3 session API is a US-only preview.
+- `Agent.start(channel_name, agent_uid, user_uid)` builds `AgoraAgent` from `agora-agents` (`agora_agent`) and starts an ephemeral session with `create_async_ephemeral_session(...)` (config sent with the start request, not saved). `session.start()` returns the session ID, which is returned to the client as `agent_id`.
+- `Agent.stop(agent_id)` stops the in-memory session, or falls back to `client.v3.sessions.stop(agent_session_id=...)`. 404 and 409 `TaskNotRunning`/`TaskConflict` count as already stopped.
 
 ## Managed Agent Defaults (server/src/agent.py)
 
@@ -79,7 +80,7 @@ If `AGENT_BACKEND_URL` is unset/empty, **no rewrites register** — the client c
 | TTS   | `MiniMaxTTS` | `model="speech_2_6_turbo"`, `voice_id="English_captivating_female1"`        |
 | VAD   | Agora        | Tunable `turn_detection` dict with start/end mode and timing thresholds    |
 
-Agent parameters: `data_channel="rtm"`, `enable_error_message=True`, `enable_metrics=True`. Advanced features: `{"enable_rtm": True, "enable_tools": True}`. Session options: `enable_string_uid=False`, `idle_timeout=30`, `expires_in=3600`.
+Session options: `idle_timeout=30`, `max_duration=3600`, `audio_scenario="chorus"`, string `agent_uid` and `remote_uids=[user_uid]`. There are no `advanced_features` or `parameters` (v3 rejects `enable_rtm`, `enable_tools`, `data_channel`, `enable_error_message`, and `enable_metrics`) and no `expires_in` (the ephemeral path rejects it). RTM is the only data channel in v3 and is always on; there are no RTC data streams.
 
 ## Why This Shape
 

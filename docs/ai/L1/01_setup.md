@@ -57,10 +57,13 @@ fastapi>=0.100.0
 uvicorn>=0.20.0
 requests>=2.31.0
 python-dotenv>=1.0.0
-agora-agents==3.0.0a3
+agora-agents @ https://github.com/AgoraIO/agora-agents-python/archive/13fafcec9956f7d1a330d98d7de67eb62322ff25.zip
+socksio>=1.0.0
 ```
 
-The SDK requires version 2.9.0 or later.
+`agora-agents` is a pre-release build (`3.0.0a3` plus `generate_client_token`, AgoraIO/agora-agents-python PR 119), installed from a GitHub commit archive until it reaches PyPI. Switch back to a PyPI version pin once that change is released.
+
+The v3 session API used by `Agent.start` is a preview available only in `Area.US`.
 
 ## Quick Commands
 

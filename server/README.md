@@ -80,6 +80,8 @@ agora quickstart env write ..
 
 **Note**: The service uses Token007 authentication generated from `AGORA_APP_ID` and `AGORA_APP_CERTIFICATE`. Third-party vendor keys are not required in this default managed setup. The current default chain matches the Next.js quickstart: `DeepgramSTT` (`nova-3`) + `OpenAI` (`gpt-4o-mini`) + `MiniMaxTTS` (`speech_2_6_turbo` / `English_captivating_female1`). The FastAPI sample now uses `AsyncAgora` so the request path matches the local Agora guidance for async frameworks.
 
+**v3 preview**: each `/startAgent` call starts a v3 ephemeral session (`create_async_ephemeral_session`; the agent config is sent with the request and not saved). The v3 session API is a preview available only in `Area.US`. `agora-agents` is a pre-release build (3.0.0a3 plus `generate_client_token`), installed from a GitHub commit archive until it reaches PyPI; see `requirements.txt`.
+
 ### 2. Install Dependencies
 
 **Option A: Using Virtual Environment (Recommended)**
@@ -120,7 +122,7 @@ curl -X POST http://localhost:8000/startAgent \
   -H "Content-Type: application/json" \
   -d '{"channelName": "test_channel", "rtcUid": 123456, "userUid": 789012}'
 
-# Test agent stop (use agent_id from start response)
+# Test agent stop (use agent_id from start response; it is the v3 session ID)
 curl -X POST http://localhost:8000/stopAgent \
   -H "Content-Type: application/json" \
   -d '{"agentId": "your_agent_id"}'
@@ -132,7 +134,9 @@ curl -X POST http://localhost:8000/stopAgent \
 - `POST /startAgent` - Start an agent
 - `POST /stopAgent` - Stop an agent
 
-`/get_config` now issues one-hour RTC plus RTM tokens. The web client renews both before expiry, matching the reference Next.js session model.
+`/get_config` issues one-hour RTC + RTM client tokens with `generate_client_token`. They carry no ConvoAI service, so they cannot call the Conversational AI REST API; ConvoAI-service credentials stay server-side in the SDK. The web client renews both before expiry, matching the reference Next.js session model.
+
+`/startAgent` takes `channelName`, `rtcUid`, and `userUid`; the session sets `idle_timeout=30`, `max_duration=3600`, and `audio_scenario="chorus"`. RTM is the only data channel in v3 and is always on, so transcripts and agent state arrive over RTM; agent metrics and error events are not delivered in this preview. `/stopAgent` stops the in-memory session or falls back to the stateless v3 session stop, and treats an already-stopped session as success.
 
 The repo-level `bun run verify:local:fastapi` check exercises this FastAPI app through the Next proxy path, but it swaps in a fake agent implementation so route wiring can be verified without depending on a live agent start.
 
@@ -148,4 +152,5 @@ This project uses `agora-agents` (import `agora_agent`):
 - Agent builder: `agora_agent.agentkit.Agent` with fluent `.with_llm()` / `.with_tts()` / `.with_stt()` API
 - Default vendors: `DeepgramSTT`, `OpenAI`, `MiniMaxTTS` from `agora_agent.agentkit.vendors`
 - Optional BYOK examples in `src/agent.py`: `DeepgramSTT`, `OpenAI(api_key=...)`, `ElevenLabsTTS`
-- Token: `agora_agent.agentkit.token.generate_convo_ai_token`
+- Session: `Agent.create_async_ephemeral_session(...)`; stop fallback: `client.v3.sessions.stop(agent_session_id=...)`
+- Token: `agora_agent.generate_client_token` (RTC + RTM only)
