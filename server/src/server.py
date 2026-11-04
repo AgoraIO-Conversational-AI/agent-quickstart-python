@@ -21,7 +21,7 @@ load_dotenv(os.path.join(_base_dir, '.env'), override=True)
 from fastapi import APIRouter, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-from agora_agent.agentkit.token import generate_convo_ai_token
+from agora_agent import generate_client_token
 from agent import Agent
 
 logger = logging.getLogger("uvicorn.error")
@@ -117,8 +117,9 @@ async def get_config(
         app_id = os.getenv("AGORA_APP_ID")
         app_certificate = os.getenv("AGORA_APP_CERTIFICATE")
 
-        # Generate a one-hour RTC+RTM token and renew it client-side as needed.
-        token = generate_convo_ai_token(
+        # One-hour RTC + RTM token for the client: it can join the channel and read
+        # agent events over RTM, but cannot call the Conversational AI REST API.
+        token = generate_client_token(
             app_id=app_id,
             app_certificate=app_certificate,
             channel_name=channel_name,

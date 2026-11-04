@@ -1,5 +1,41 @@
 """FastAPI route tests via TestClient + FakeAgent (no Agora cloud)."""
+import base64
+import struct
+import zlib
 
+
+def _token_services(token):
+    """Map AccessToken2 service type -> account (RTC = 1, RTM = 2, ConvoAI = 9)."""
+    assert token.startswith("007")
+    data = zlib.decompress(base64.b64decode(token[3:]))
+    offset = 0
+
+    def u16():
+        nonlocal offset
+        offset += 2
+        return struct.unpack_from("<H", data, offset - 2)[0]
+
+    def raw():
+        nonlocal offset
+        size = u16()
+        offset += size
+        return data[offset - size:offset]
+
+    def text():
+        return raw().decode()
+
+    raw()  # signature (binary)
+    raw()  # app ID
+    offset += 12  # issued, expiry, salt
+    services = {}
+    for _ in range(u16()):
+        service_type = u16()
+        privileges = u16()
+        offset += 6 * privileges  # uint16 key + uint32 expiry each
+        if service_type == 1:
+            text()  # channel
+        services[service_type] = text() if service_type in (1, 2) else ""
+    return services
 
 def test_get_config_returns_envelope_and_token(client):
     response = client.get("/get_config")
@@ -100,3 +136,9 @@ def test_misconfigured_agent_returns_500(client, server_module):
         == 500
     )
     assert client.post("/stopAgent", json={"agentId": "x"}).status_code == 500
+
+
+def test_get_config_token_is_rtc_and_rtm_only(client):
+    data = client.get("/get_config", params={"uid": 4321}).json()["data"]
+    # The client token must not carry the ConvoAI service (9), which authenticates REST calls.
+    assert _token_services(data["token"]) == {1: "4321", 2: "4321"}

@@ -2,6 +2,8 @@ fastapi>=0.100.0
 uvicorn>=0.20.0
 requests>=2.31.0
 python-dotenv>=1.0.0
-agora-agents>=2.9.0
+# Pre-release build: 2.13.0 plus generate_client_token (AgoraIO/agora-agents-python PR 120).
+# Switch back to a PyPI version pin once that change is released.
+agora-agents @ https://github.com/AgoraIO/agora-agents-python/archive/fec8c209c96e8f50f74e3d193194b6cbb3cd7d95.zip
 # Enables httpx to route through a SOCKS proxy (e.g. all_proxy=socks5://...)
 socksio>=1.0.0
