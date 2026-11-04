@@ -57,7 +57,7 @@ fastapi>=0.100.0
 uvicorn>=0.20.0
 requests>=2.31.0
 python-dotenv>=1.0.0
-agora-agents>=2.9.0
+agora-agents @ https://github.com/AgoraIO/agora-agents-python/archive/fec8c209c96e8f50f74e3d193194b6cbb3cd7d95.zip
 ```
 
 The SDK requires version 2.9.0 or later.

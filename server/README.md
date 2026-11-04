@@ -148,4 +148,4 @@ This project uses `agora-agents` (import `agora_agent`):
 - Agent builder: `agora_agent.agentkit.Agent` with fluent `.with_llm()` / `.with_tts()` / `.with_stt()` API
 - Default vendors: `DeepgramSTT`, `OpenAI`, `MiniMaxTTS` from `agora_agent.agentkit.vendors`
 - Optional BYOK examples in `src/agent.py`: `DeepgramSTT`, `OpenAI(api_key=...)`, `ElevenLabsTTS`
-- Token: `agora_agent.agentkit.token.generate_convo_ai_token`
+- Token: `agora_agent.generate_client_token` (RTC + RTM only; ConvoAI-service tokens stay on the server)
