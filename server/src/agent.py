@@ -9,6 +9,7 @@ import time
 from typing import Any, Dict, Optional
 
 from agora_agent import Area, AsyncAgora
+from agora_agent.core.api_error import ApiError
 from agora_agent.agentkit import Agent as AgoraAgent
 from agora_agent.agentkit.vendors import DeepgramSTT, MiniMaxTTS, OpenAI
 
@@ -27,9 +28,10 @@ DEFAULT_GREETING = "Hi there! I'm Ada, your virtual assistant from Agora. How ca
 class Agent:
     """
     High-level wrapper for Agora Conversational AI Agent operations.
-    
-    Uses AgentSession for full lifecycle management (start/stop),
-    which handles Token007 authentication automatically.
+
+    Each start runs an ephemeral session: the agent configuration is sent with the
+    start request and is not saved. The SDK signs the agent's RTC + RTM token and
+    authenticates the REST calls from the App ID and App Certificate.
     """
     
     def __init__(self):
@@ -40,13 +42,14 @@ class Agent:
         if not self.app_id or not self.app_certificate:
             raise ValueError("AGORA_APP_ID and AGORA_APP_CERTIFICATE are required")
 
+        # The v3 preview session API is only available in Area.US.
         self.client = AsyncAgora(
             area=Area.US,
             app_id=self.app_id,
             app_certificate=self.app_certificate,
         )
 
-        # Track active sessions by agent_id
+        # Track active sessions by session ID
         self._sessions: Dict[str, Any] = {}
 
     async def start(
@@ -54,7 +57,6 @@ class Agent:
         channel_name: str,
         agent_uid: int,
         user_uid: int,
-        output_audio_codec: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Start agent with the same default vendor chain as the Next.js quickstart."""
         if not channel_name or not str(channel_name).strip():
@@ -100,15 +102,6 @@ class Agent:
         #     voice_id=os.getenv("ELEVENLABS_VOICE_ID", "pNInz6obpgDQGcFmaJgB"),
         # )
 
-        parameters = {
-            "audio_scenario": "chorus",  # web client → ultra-low-latency chorus profile
-            "data_channel": "rtm",
-            "enable_error_message": True,
-            "enable_metrics": True,
-        }
-        if isinstance(output_audio_codec, str) and output_audio_codec.strip():
-            parameters["output_audio_codec"] = output_audio_codec.strip()
-
         agora_agent = AgoraAgent(
             client=self.client,
             instructions=ADA_PROMPT,
@@ -133,10 +126,10 @@ class Agent:
                     },
                 },
             },
-            advanced_features={"enable_rtm": True, "enable_tools": True},
-            parameters=parameters,
-        )
-        
+)
+        # No RTM or data-channel switches: v3 sessions always deliver transcripts
+        # and agent state to the client over RTM.
+
         agora_agent = (
             agora_agent
             .with_stt(stt)
@@ -144,13 +137,13 @@ class Agent:
             .with_tts(tts)
         )
 
-        session = agora_agent.create_async_session(
+        session = agora_agent.create_async_ephemeral_session(
             channel=channel_name,
             agent_uid=str(agent_uid),
             remote_uids=[str(user_uid)],
-            enable_string_uid=False,
             idle_timeout=30,
-            expires_in=3600,
+            max_duration=3600,  # hard stop after one hour (seconds)
+            audio_scenario="chorus",  # web client → ultra-low-latency chorus profile
         )
 
         logger.info(
@@ -161,6 +154,7 @@ class Agent:
         )
 
         try:
+            # start() returns the session ID, which /stopAgent needs.
             agent_id = await session.start()
         except Exception:
             logger.exception(
@@ -189,7 +183,7 @@ class Agent:
         }
 
     async def stop(self, agent_id: str) -> None:
-        """Stop a running agent. Falls back to the stateless client path."""
+        """Stop a running session. Falls back to the stateless session API."""
         if not agent_id or not str(agent_id).strip():
             raise ValueError("agent_id is required and cannot be empty")
 
@@ -200,12 +194,26 @@ class Agent:
                 logger.info("Stopped Agora agent from active session agent_id=%s", agent_id)
                 return
             except Exception:
-                # Fall back to the stateless SDK path if the in-memory session is stale.
+                # Fall back to the stateless session API if the in-memory session is stale.
                 logger.warning(
-                    "Failed to stop Agora agent from active session; falling back to client.stop_agent agent_id=%s",
+                    "Failed to stop Agora agent from active session; falling back to the session API agent_id=%s",
                     agent_id,
                     exc_info=True,
                 )
 
-        logger.info("Stopping Agora agent through client.stop_agent agent_id=%s", agent_id)
-        await self.client.stop_agent(agent_id)
+        logger.info("Stopping Agora agent through the session API agent_id=%s", agent_id)
+        try:
+            await self.client.v3.sessions.stop(agent_session_id=agent_id)
+        except ApiError as error:
+            if _already_stopped(error):
+                logger.info("Agora agent already stopped agent_id=%s", agent_id)
+                return
+            raise
+
+
+def _already_stopped(error: ApiError) -> bool:
+    """404 TaskNotFound, or 409 TaskNotRunning / TaskConflict, means the session is gone or stopping."""
+    if error.status_code == 404:
+        return True
+    reason = error.body.get("reason") if isinstance(error.body, dict) else None
+    return error.status_code == 409 and reason in ("TaskNotRunning", "TaskConflict")
