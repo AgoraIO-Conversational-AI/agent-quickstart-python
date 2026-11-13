@@ -80,7 +80,7 @@ agora quickstart env write ..
 
 **Note**: The service uses Token007 authentication generated from `AGORA_APP_ID` and `AGORA_APP_CERTIFICATE`. Third-party vendor keys are not required in this default managed setup. The current default chain matches the Next.js quickstart: `DeepgramSTT` (`nova-3`) + `OpenAI` (`gpt-4o-mini`) + `MiniMaxTTS` (`speech_2_6_turbo` / `English_captivating_female1`). The FastAPI sample now uses `AsyncAgora` so the request path matches the local Agora guidance for async frameworks.
 
-**v3 preview**: each `/startAgent` call starts a v3 ephemeral session (`create_async_ephemeral_session`; the agent config is sent with the request and not saved). The v3 session API is a preview available only in `Area.US`. `agora-agents` is a pre-release build (3.0.0a3 plus `generate_client_token`), installed from a GitHub commit archive until it reaches PyPI; see `requirements.txt`.
+**v3 preview**: each `/startAgent` call starts a v3 ephemeral session (`create_async_ephemeral_session`; the agent config is sent with the request and not saved). The v3 session API is a preview available only in `Area.US`. `requirements.txt` pins the v3 preview release `agora-agents==3.0.0a4`.
 
 ### 2. Install Dependencies
 

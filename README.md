@@ -36,7 +36,7 @@ Install the CLI (skip if already installed), scaffold the Python quickstart, ins
 
 If the agent does not join or transcripts do not appear, run **`agora project doctor --deep`** to check credentials, feature enablement, network reachability, and local env binding.
 
-> **Preview SDK:** this branch uses a pre-release `agora-agents` build (3.0.0a3 plus `generate_client_token`), installed from a GitHub commit archive until it reaches PyPI. Agents run as v3 ephemeral sessions, and the v3 session API preview is available only in the US region (`Area.US`). Agent metrics and error events are not delivered in this preview.
+> **Preview SDK:** this branch pins the v3 preview release `agora-agents==3.0.0a4`. Agents run as v3 ephemeral sessions, and the v3 session API preview is available only in the US region (`Area.US`). Agent metrics and error events are not delivered in this preview.
 
 ### Working from a clone of this repository
 

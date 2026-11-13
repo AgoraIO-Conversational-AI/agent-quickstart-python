@@ -57,11 +57,11 @@ fastapi>=0.100.0
 uvicorn>=0.20.0
 requests>=2.31.0
 python-dotenv>=1.0.0
-agora-agents @ https://github.com/AgoraIO/agora-agents-python/archive/2bda17e562f03f45f65184df6713a73111913097.zip
+agora-agents==3.0.0a4
 socksio>=1.0.0
 ```
 
-`agora-agents` is a pre-release build (`3.0.0a3` plus `generate_client_token`, AgoraIO/agora-agents-python PR 119), installed from a GitHub commit archive until it reaches PyPI. Switch back to a PyPI version pin once that change is released.
+`agora-agents` is pinned to the v3 preview release `3.0.0a4`, which includes `generate_client_token`.
 
 The v3 session API used by `Agent.start` is a preview available only in `Area.US`.
 

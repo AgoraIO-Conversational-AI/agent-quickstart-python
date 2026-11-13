@@ -60,7 +60,7 @@ agent_id = await session.start()  # returns the v3 session ID
 return {"agent_id": agent_id, "channel_name": channel_name, "status": "started"}
 ```
 
-The exact field names track `agora-agents`. `server/requirements.txt` uses a pre-release build (3.0.0a3 plus `generate_client_token`, AgoraIO/agora-agents-python PR 119), installed from a GitHub commit archive until it reaches PyPI; re-verify field names when the pin moves.
+The exact field names track `agora-agents`. `server/requirements.txt` pins `agora-agents==3.0.0a4`; re-verify field names when the pin moves.
 
 ## Editing Each Surface
 
