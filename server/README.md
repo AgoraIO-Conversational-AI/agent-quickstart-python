@@ -80,9 +80,9 @@ agora quickstart env write ..
 
 **Note**: The service uses Token007 authentication generated from `AGORA_APP_ID` and `AGORA_APP_CERTIFICATE`. Third-party vendor keys are not required in this default managed setup. The current default chain matches the Next.js quickstart: `DeepgramSTT` (`nova-3`) + `OpenAI` (`gpt-4o-mini`) + `MiniMaxTTS` (`speech_2_6_turbo` / `English_captivating_female1`). The FastAPI sample now uses `AsyncAgora` so the request path matches the local Agora guidance for async frameworks.
 
-The server uses the v3 SDK revision pinned in `server/requirements.txt`. By default, each RTC session sends the managed agent configuration inline.
+The server uses the v3 SDK revision pinned in `server/requirements.txt`. Each RTC session sends the managed agent configuration inline.
 
-To reuse a saved agent, run `python3 server/src/agent.py save` once from the repository root after configuring the server. This creates a new Ada agent in the configured Agora project. Copy the printed `AGORA_SAVED_AGENT_ID=...` line into `server/.env` and restart the backend. You can also use an existing agent ID from that project. Saved mode uses the remote configuration, so local prompt edits only affect inline sessions and future saves. Clear the setting and restart to return to ephemeral mode. The browser's `agent_id` remains the running session ID for stopping calls.
+RTC sessions are ephemeral. The browser's `agent_id` identifies the running session for stopping calls. See the commented example in `server/src/agent.py` for optional one-time agent provisioning and reuse.
 
 ### 2. Install Dependencies
 

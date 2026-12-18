@@ -4,7 +4,7 @@
 
 ## Where It Lives
 
-Use `Agent.configuration()` in `server/src/agent.py` for both ephemeral starts and the one-time `python3 server/src/agent.py save` command. When `AGORA_SAVED_AGENT_ID` is set, the backend loads the remote agent using `await AsyncSavedAgent.get(client, saved_id)`. Both paths call `create_async_session`, then await `session.start()`. Saving BYOK providers requires secret references.
+Use `Agent.configuration()` in `server/src/agent.py` for ephemeral RTC sessions. Keep any one-time agent provisioning outside the request path.
 
 ## Editing Each Surface
 

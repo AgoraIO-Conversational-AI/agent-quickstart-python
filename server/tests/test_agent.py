@@ -27,7 +27,7 @@ def test_agent_constructs_with_full_env(fake_env):
     assert instance.client is not None
 
 
-def test_save_and_start_both_rtc_modes(fake_env, monkeypatch, capsys):
+def test_start_ephemeral_rtc_session(fake_env, monkeypatch):
     import json
     import httpx
 
@@ -37,28 +37,18 @@ def test_save_and_start_both_rtc_modes(fake_env, monkeypatch, capsys):
     async def send(self, request, **kwargs):
         path = request.url.path.split("/" + fake_env["AGORA_APP_ID"])[-1]
         requests.append((request.method, path, json.loads(request.content or "{}")))
-        if path.startswith("/agents"):
-            return httpx.Response(201 if request.method == "POST" else 200,
-                json={"agent_id": "saved", "agent_name": "Ada"}, headers={"ETag": '"1"'}, request=request)
         return httpx.Response(200, json={
             "agent_session_id": "session-id", "create_ts": 1, "status": "RUNNING"
         }, request=request)
 
     monkeypatch.setattr(httpx.AsyncClient, "send", send)
-    asyncio.run(agent.save_agent())
-    assert "AGORA_SAVED_AGENT_ID=saved" in capsys.readouterr().out
-    for saved_id in ("", "saved"):
-        monkeypatch.setenv("AGORA_SAVED_AGENT_ID", saved_id)
-        result = asyncio.run(agent.Agent().start("ch", 111, 222))
-        assert result == {"agent_id": "session-id", "channel_name": "ch", "status": "started"}
-
-    assert [(method, path) for method, path, _ in requests] == [
-        ("POST", "/agents"), ("POST", "/sessions/ephemeral"),
-        ("GET", "/agents/saved"), ("POST", "/sessions"),
-    ]
-    config, inline, _, saved = [body for _, _, body in requests]
-    assert {"advanced_features", "parameters"}.isdisjoint(inline["agent"])
-    assert config == {"agent_name": "Ada", **inline["agent"]}
+    result = asyncio.run(agent.Agent().start("ch", 111, 222))
+    assert result == {"agent_id": "session-id", "channel_name": "ch", "status": "started"}
+    (method, path, body), = requests
+    assert (method, path) == ("POST", "/sessions/ephemeral")
+    assert "agent_id" not in body
+    config = body["agent"]
+    assert {"advanced_features", "parameters"}.isdisjoint(config)
     assert config["greeting"] == {"mode": "text", "text": agent.DEFAULT_GREETING}
     assert config["instructions"] == agent.ADA_PROMPT
     pipeline = config["pipeline"]
@@ -67,13 +57,11 @@ def test_save_and_start_both_rtc_modes(fake_env, monkeypatch, capsys):
     assert pipeline["turn_detection"]["end_of_speech"]["type"] == "vad"
     for stage in ("asr", "llm", "tts"):
         assert pipeline[stage]["credential"] == {"mode": "managed"}
-    assert saved["agent_id"] == "saved" and "agent" not in saved
-    for body in (inline, saved):
-        transport = body["transport"]
-        assert transport["type"] == "rtc" and transport["channel"] == "ch"
-        assert transport["uid"] == "111" and transport["subscribe_uids"] == ["222"]
-        assert transport["audio_scenario"] == "chorus" and transport["token"]
-        assert body["lifecycle"] == {"idle_timeout_ms": 30000, "max_duration_ms": 3600000}
+    transport = body["transport"]
+    assert transport["type"] == "rtc" and transport["channel"] == "ch"
+    assert transport["uid"] == "111" and transport["subscribe_uids"] == ["222"]
+    assert transport["audio_scenario"] == "chorus" and transport["token"]
+    assert body["lifecycle"] == {"idle_timeout_ms": 30000, "max_duration_ms": 3600000}
 
 
 def test_start_validates_arguments(fake_env, monkeypatch):

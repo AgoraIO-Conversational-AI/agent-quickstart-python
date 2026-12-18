@@ -85,7 +85,7 @@ session = agora_agent.create_async_session(
 agent_id = await session.start()  # v3 session ID
 ```
 
-With `AGORA_SAVED_AGENT_ID`, use an `AsyncSavedAgent` handle in place of the inline builder. The agent sets no `advanced_features` or `parameters` and no `expires_in`, which v3 rejects. Interrupt, speak, and think are not available on these sessions.
+The agent sets no `advanced_features` or `parameters` and no `expires_in`, which v3 rejects. Interrupt, speak, and think are not available on these sessions.
 
 ## RTM Event Shapes (Client-Side)
 

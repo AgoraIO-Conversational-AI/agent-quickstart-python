@@ -68,7 +68,7 @@ If `AGENT_BACKEND_URL` is unset/empty, **no rewrites register** — the client c
 `server/src/agent.py`:
 
 - `Agent.__init__` builds one `AsyncAgora(area=Area.US, ...)` client.
-- `Agent.start(channel_name, agent_uid, user_uid)` builds `AgoraAgent` by default. It loads `AsyncSavedAgent` instead if `AGORA_SAVED_AGENT_ID` is set. Both start a session with `create_async_session(...)`. `session.start()` returns the session ID, which is returned to the client as `agent_id`.
+- `Agent.start(channel_name, agent_uid, user_uid)` builds `AgoraAgent` and starts an ephemeral session with `create_async_session(...)`. `session.start()` returns the session ID, which is returned to the client as `agent_id`.
 - `Agent.stop(agent_id)` stops the in-memory session, or falls back to `client.sessions.stop(agent_session_id=...)`. 404 and 409 `TaskNotRunning`/`TaskConflict` count as already stopped.
 
 ## Managed Agent Defaults (server/src/agent.py)

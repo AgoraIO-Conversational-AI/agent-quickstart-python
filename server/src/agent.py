@@ -3,12 +3,11 @@ Agent
 
 High-level API for managing Agora Conversational AI Agents.
 """
-import asyncio
 import logging
 import os
 from typing import Any, Dict
 
-from agora_agent import Area, AsyncAgora, AsyncSavedAgent
+from agora_agent import Area, AsyncAgora
 from agora_agent.core.api_error import ApiError
 from agora_agent.agentkit import Agent as AgoraAgent
 from agora_agent.agentkit.vendors import DeepgramSTT, MiniMaxTTS, OpenAI
@@ -29,14 +28,13 @@ class Agent:
     """
     High-level wrapper for Agora Conversational AI Agent operations.
 
-    Start inline or reuse a saved agent by ID. The SDK signs the agent's RTC + RTM token and
+    Start ephemeral RTC sessions. The SDK signs the agent's RTC + RTM token and
     authenticates the REST calls from the App ID and App Certificate.
     """
     
     def __init__(self):
         self.app_id = os.getenv("AGORA_APP_ID")
         self.app_certificate = os.getenv("AGORA_APP_CERTIFICATE")
-        self.saved_id = os.getenv("AGORA_SAVED_AGENT_ID", "").strip()
 
         if not self.app_id or not self.app_certificate:
             raise ValueError("AGORA_APP_ID and AGORA_APP_CERTIFICATE are required")
@@ -92,11 +90,7 @@ class Agent:
         if user_uid <= 0:
             raise ValueError("user_uid is required and cannot be empty")
 
-        agora_agent = (
-            await AsyncSavedAgent.get(self.client, self.saved_id)
-            if self.saved_id else self.configuration()
-        )
-        session = agora_agent.create_async_session(
+        session = self.configuration().create_async_session(
             channel=channel_name,
             agent_uid=str(agent_uid),
             remote_uids=[str(user_uid)],
@@ -177,20 +171,11 @@ def _already_stopped(error: ApiError) -> bool:
     reason = error.body.get("reason") if isinstance(error.body, dict) else None
     return error.status_code == 409 and reason in ("TaskNotRunning", "TaskConflict")
 
-
-async def save_agent() -> None:
-    """Provision the managed agent once, outside the session request path."""
-    saved = await Agent().configuration().save_async(name="Ada")
-    print(f"AGORA_SAVED_AGENT_ID={saved.id}")
-
-
-if __name__ == "__main__":
-    import argparse
-    from pathlib import Path
-    from dotenv import load_dotenv
-
-    parser = argparse.ArgumentParser(description="Create a saved Agora agent")
-    parser.add_argument("command", choices=["save"])
-    parser.parse_args()
-    load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=True)
-    asyncio.run(save_agent())
+# Optional alternative in a separate async provisioning script, outside start():
+# from agora_agent import AsyncSavedAgent
+# app = Agent()
+# saved = await app.configuration().save_async(name="Ada")  # Once. Store saved.id.
+# Later, load the handle once at startup and reuse it for RTC sessions:
+# handle = await AsyncSavedAgent.get(app.client, saved.id)
+# session = handle.create_async_session(channel="demo", agent_uid="111", remote_uids=["222"])
+# session_id = await session.start()
