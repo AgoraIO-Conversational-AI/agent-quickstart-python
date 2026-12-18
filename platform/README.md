@@ -1,9 +1,11 @@
 # Agora Studio API demo — React + Python
 
+Run the commands below from `platform/`. For the browser voice agent, see the [RTC quickstart](../README.md).
+
 A standalone web application for managing Agora Conversational AI v3
 resources and testing outbound voice agents.
 
-> **v3 preview branch.** The backend pins the
+> **v3 preview.** The backend pins the
 > [Python SDK source](https://github.com/AgoraIO/agora-agents-python/commit/0c27853da8d373a87d1665e7f028d85e0b55fd43)
 > while the release is pending. This revision exposes resources directly on
 > `AsyncAgora`, including `client.agents` and `client.sessions`. Reinstall

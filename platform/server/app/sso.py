@@ -143,4 +143,3 @@ async def fetch_customer(access_token: str) -> SessionUser:
             except (httpx.HTTPError, ValueError, RuntimeError) as exc:
                 last_error = f"{url}: {exc}"
     raise RuntimeError(f"Failed to fetch Agora customer profile: {last_error}")
-

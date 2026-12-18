@@ -102,3 +102,5 @@ server/                   # Python FastAPI backend
 
 - [From-Scratch Bootstrap](L2/from_scratch_bootstrap.md) — Baseline map for recreating the Python-backed quickstart recipe.
 - [Session Lifecycle](L2/session_lifecycle.md) — Concrete walk through `LandingPage` + `ConversationComponent`.
+
+The [Platform app](../../../platform/README.md) runs independently under `platform/`. Keep its dependencies and server-side Customer ID and Customer Secret separate from the root RTC app.

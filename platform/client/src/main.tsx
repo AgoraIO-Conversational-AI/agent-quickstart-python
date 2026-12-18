@@ -21,4 +21,3 @@ if (window.location.pathname === "/" && isOAuthCallback) {
     </StrictMode>,
   );
 }
-
