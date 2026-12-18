@@ -45,7 +45,9 @@ If the agent does not join or transcripts do not appear, run **`agora project do
 
 The server uses the v3 SDK revision pinned in `server/requirements.txt`. By default, each RTC session sends the managed agent configuration inline.
 
-To reuse a saved agent, run `python3 server/src/agent.py save` once from the repository root after configuring the server. This creates a new Ada agent in the configured Agora project. Copy the printed `AGORA_SAVED_AGENT_ID=...` line into `server/.env` and restart the backend. You can also use an existing agent ID from that project. Saved mode uses the remote configuration, so local prompt edits only affect inline sessions and future saves. Clear the setting and restart to return to ephemeral mode. The browser's `agent_id` remains the running session ID for stopping calls.
+If upgrading from the PyPI alpha, rerun `bun run setup` to rebuild the virtual environment. Both SDK builds report the same version, so pip can otherwise keep the older API.
+
+To reuse a saved agent, run `server/venv/bin/python server/src/agent.py save` once from the repository root after configuring the server. This creates a new Ada agent in the configured Agora project. Copy the printed `AGORA_SAVED_AGENT_ID=...` line into `server/.env` and restart the backend. You can also use an existing agent ID from that project. Saved mode uses the remote configuration, so local prompt edits only affect inline sessions and future saves. Clear the setting and restart to return to ephemeral mode. The browser's `agent_id` remains the running session ID for stopping calls.
 
 ### Working from a clone of this repository
 
