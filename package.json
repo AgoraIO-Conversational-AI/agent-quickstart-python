@@ -1,0 +1,9 @@
+{
+  "name": "agora-studio-api-demo-python",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "install": "sh ./scripts/install.sh",
+    "dev": ".venv/bin/python scripts/dev.py"
+  }
+}
