@@ -6,7 +6,7 @@ A standalone web application for managing Agora Conversational AI v3
 resources and testing outbound voice agents.
 
 > **v3 preview.** The backend pins the
-> [Python SDK source](https://github.com/AgoraIO/agora-agents-python/commit/0c27853da8d373a87d1665e7f028d85e0b55fd43)
+> [Python SDK source](https://github.com/AgoraIO/agora-agents-python/commit/cb9118d81ee9078c9b51dbd3c99f1e552d1a9629)
 > while the release is pending. This revision exposes resources directly on
 > `AsyncAgora`, including `client.agents` and `client.sessions`. Reinstall
 > the server dependencies when upgrading from the earlier PyPI preview.
@@ -301,6 +301,8 @@ List routes pass through only `limit`, `cursor`, `order`, and for sessions
 | `POST` | `/api/v3/campaigns/{id}/{pause,resume,cancel}` | Campaign actions |
 | `POST` | `/api/v3/sessions/{id}/stop` | Stop a running session |
 | `POST` | `/api/call` | Place a one-off outbound test call |
+
+The browser calls the local `/api/v3/sessions/{id}/stop` route. The SDK sends a bodyless `POST /sessions/{agent_session_id}:stop` to Agora. Use the runtime session ID. A `stopping` result is pending, so retrieve the session to confirm completion.
 
 Unknown API mutations return JSON `404` responses. Unknown API GET requests
 return JSON `405` responses. They are never handled by the SPA fallback.

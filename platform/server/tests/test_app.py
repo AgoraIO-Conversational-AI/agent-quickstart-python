@@ -267,7 +267,7 @@ def test_v3_campaign_action_and_session_stop(upstream) -> None:
     assert client.post("/api/v3/campaigns/c1/pause").status_code == 200
     assert client.post("/api/v3/sessions/s1/stop").status_code == 200
     assert calls[0].url.path == f"{PROJECT}/campaigns/c1:pause"
-    assert calls[1].url.path == f"{PROJECT}/sessions/s1/stop"
+    assert calls[1].url.path == f"{PROJECT}/sessions/s1:stop"
 
 
 def test_v3_body_cannot_override_project_or_preconditions(upstream) -> None:
