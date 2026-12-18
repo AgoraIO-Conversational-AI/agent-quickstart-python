@@ -27,6 +27,7 @@ def fake_env(monkeypatch):
     import dotenv
 
     monkeypatch.setattr(dotenv, "load_dotenv", lambda *a, **k: False)
+    monkeypatch.delenv("AGORA_SAVED_AGENT_ID", raising=False)
     for key, value in FAKE_ENV.items():
         monkeypatch.setenv(key, value)
     return dict(FAKE_ENV)

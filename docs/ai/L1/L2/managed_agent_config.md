@@ -4,63 +4,7 @@
 
 ## Where It Lives
 
-All managed agent configuration is in `server/src/agent.py`. The browser sends `{ channelName, rtcUid, userUid }` to `POST /startAgent`, which the FastAPI handler forwards to `agent.start(...)`. That method builds an SDK-driven agent and starts a v3 ephemeral session: the agent config is sent with the start request and is not saved. The v3 session API is a preview available only in `Area.US`.
-
-## The Agent Builder Chain
-
-`AsyncAgora` is constructed once at `Agent.__init__` time and held as `self.client`. Provider options (`turn_detection`, vendors, prompt) live on `AgoraAgent`; channel, UIDs, timeouts, and `audio_scenario` go to `create_async_ephemeral_session`. There are no `advanced_features` or `parameters`: v3 rejects them.
-
-```python
-from agora_agent import Area, AsyncAgora
-from agora_agent.agentkit import Agent as AgoraAgent
-from agora_agent.agentkit.vendors import OpenAI, DeepgramSTT, MiniMaxTTS
-
-# --- at __init__ time ---
-self.client = AsyncAgora(
-    area=Area.US,
-    app_id=self.app_id,
-    app_certificate=self.app_certificate,
-)
-
-# --- at start() time ---
-agora_agent = AgoraAgent(
-    client=self.client,
-    instructions=ADA_PROMPT,
-    greeting=self.greeting,
-    failure_message="Please wait a moment.",
-    max_history=50,
-    turn_detection={
-        "config": {
-            "speech_threshold": 0.5,
-            "start_of_speech": { /* VAD on-start params */ },
-            "end_of_speech":   { /* VAD on-end params */ },
-        },
-    },
-).with_stt(DeepgramSTT(model="nova-3", language="en")
-).with_llm(OpenAI(
-    model="gpt-4o-mini",
-    greeting_message=self.greeting,
-    failure_message="Please wait a moment.",
-    max_history=15,
-    max_tokens=1024,
-    temperature=0.7,
-    top_p=0.95,
-)).with_tts(MiniMaxTTS(model="speech_2_6_turbo", voice_id="English_captivating_female1"))
-
-# create_async_ephemeral_session is synchronous; start() is async
-session = agora_agent.create_async_ephemeral_session(
-    channel=channel_name,
-    agent_uid=str(agent_uid),
-    remote_uids=[str(user_uid)],
-    idle_timeout=30,
-    max_duration=3600,        # hard stop after one hour (seconds)
-    audio_scenario="chorus",
-)
-agent_id = await session.start()  # returns the v3 session ID
-return {"agent_id": agent_id, "channel_name": channel_name, "status": "started"}
-```
-
-The exact field names track `agora-agents`. `server/requirements.txt` pins `agora-agents==3.0.0a4`; re-verify field names when the pin moves.
+Use `Agent.configuration()` in `server/src/agent.py` for both ephemeral starts and the one-time `python3 server/src/agent.py save` command. When `AGORA_SAVED_AGENT_ID` is set, the backend loads the remote agent using `await AsyncSavedAgent.get(client, saved_id)`. Both paths call `create_async_session`, then await `session.start()`. Saving BYOK providers requires secret references.
 
 ## Editing Each Surface
 
@@ -74,7 +18,7 @@ Change `DEFAULT_GREETING` in `server/src/agent.py`.
 
 ### Change VAD
 
-Edit the `turn_detection` dict on `AgoraAgent`. The shape uses a `"config"` wrapper key with nested `start_of_speech` and `end_of_speech` blocks — do **not** use the deprecated flat `"start"`/`"end"` keys. Tuning notes:
+Edit the `turn_detection` dict on `AgoraAgent`. Put `start_of_speech` and `end_of_speech` directly under `turn_detection`. Each VAD block has `type="vad"` and its own timing fields.
 
 - `speech_threshold` — VAD activation sensitivity (0.0–1.0). Lower values trigger on quieter audio.
 - `interrupt_duration_ms` — minimum user speech before the agent yields. Lower = more responsive interruptions.
@@ -128,7 +72,7 @@ The client stores `agent_id` in `agoraData` and later passes it to `/api/stopAge
 
 `agent_id` is the v3 session ID returned by `session.start()`; the field name is unchanged for wire compatibility.
 
-Stop is idempotent: `Agent.stop` tries `session.stop()` on the in-memory session first, and falls back to `self.client.v3.sessions.stop(agent_session_id=agent_id)` if the session is not in memory or the in-memory stop fails. A 404, or a 409 with reason `TaskNotRunning` or `TaskConflict`, is treated as already stopped; other errors propagate. Interrupt, speak, and think are not available on these sessions.
+Stop is idempotent: `Agent.stop` tries `session.stop()` on the in-memory session first, and falls back to `self.client.sessions.stop(agent_session_id=agent_id)` if the session is not in memory or the in-memory stop fails. A 404, or a 409 with reason `TaskNotRunning` or `TaskConflict`, is treated as already stopped; other errors propagate. Interrupt, speak, and think are not available on these sessions.
 
 ## Verification
 

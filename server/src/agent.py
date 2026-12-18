@@ -3,12 +3,12 @@ Agent
 
 High-level API for managing Agora Conversational AI Agents.
 """
+import asyncio
 import logging
 import os
-import time
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
-from agora_agent import Area, AsyncAgora
+from agora_agent import Area, AsyncAgora, AsyncSavedAgent
 from agora_agent.core.api_error import ApiError
 from agora_agent.agentkit import Agent as AgoraAgent
 from agora_agent.agentkit.vendors import DeepgramSTT, MiniMaxTTS, OpenAI
@@ -29,20 +29,18 @@ class Agent:
     """
     High-level wrapper for Agora Conversational AI Agent operations.
 
-    Each start runs an ephemeral session: the agent configuration is sent with the
-    start request and is not saved. The SDK signs the agent's RTC + RTM token and
+    Start inline or reuse a saved agent by ID. The SDK signs the agent's RTC + RTM token and
     authenticates the REST calls from the App ID and App Certificate.
     """
     
     def __init__(self):
         self.app_id = os.getenv("AGORA_APP_ID")
         self.app_certificate = os.getenv("AGORA_APP_CERTIFICATE")
-        self.greeting = DEFAULT_GREETING
+        self.saved_id = os.getenv("AGORA_SAVED_AGENT_ID", "").strip()
 
         if not self.app_id or not self.app_certificate:
             raise ValueError("AGORA_APP_ID and AGORA_APP_CERTIFICATE are required")
 
-        # The v3 preview session API is only available in Area.US.
         self.client = AsyncAgora(
             area=Area.US,
             app_id=self.app_id,
@@ -51,6 +49,34 @@ class Agent:
 
         # Track active sessions by session ID
         self._sessions: Dict[str, Any] = {}
+
+    def configuration(self) -> AgoraAgent:
+        # Default managed path: DeepgramSTT + OpenAI + MiniMaxTTS.
+        llm = OpenAI(
+            model="gpt-4o-mini",
+            failure_message="Please wait a moment.",
+            max_history=15,
+            max_tokens=1024,
+            temperature=0.7,
+            top_p=0.95,
+        )
+        stt = DeepgramSTT(model="nova-3", language="en")
+        tts = MiniMaxTTS(model="speech_2_6_turbo", voice_id="English_captivating_female1")
+
+        return AgoraAgent(
+            client=self.client,
+            instructions=ADA_PROMPT,
+            greeting=DEFAULT_GREETING,
+            turn_detection={
+                "speech_threshold": 0.5,
+                "start_of_speech": {
+                    "type": "vad",
+                    "interrupt_duration_ms": 160,
+                    "prefix_padding_ms": 300,
+                },
+                "end_of_speech": {"type": "vad", "silence_duration_ms": 480},
+            },
+        ).with_stt(stt).with_llm(llm).with_tts(tts)
 
     async def start(
         self,
@@ -66,78 +92,11 @@ class Agent:
         if user_uid <= 0:
             raise ValueError("user_uid is required and cannot be empty")
 
-        # Default managed path: DeepgramSTT + OpenAI + MiniMaxTTS.
-        llm = OpenAI(
-            model="gpt-4o-mini",
-            greeting_message=self.greeting,
-            failure_message="Please wait a moment.",
-            max_history=15,
-            max_tokens=1024,
-            temperature=0.7,
-            top_p=0.95,
-        )
-        stt = DeepgramSTT(model="nova-3", language="en")
-        tts = MiniMaxTTS(model="speech_2_6_turbo", voice_id="English_captivating_female1")
-
-        # Optional BYOK example: replace the STT block above and set DEEPGRAM_API_KEY.
-        # stt = DeepgramSTT(api_key=os.getenv("DEEPGRAM_API_KEY"), model="nova-3", language="en")
-
-        # Optional BYOK example: replace the LLM block above and set OPENAI_API_KEY.
-        # llm = OpenAI(
-        #     api_key=os.getenv("OPENAI_API_KEY"),
-        #     model="gpt-4o-mini",
-        #     greeting_message="Hello! I am your AI assistant. How can I help you?",
-        #     failure_message="I'm sorry, I'm having trouble processing your request.",
-        #     max_history=15,
-        #     max_tokens=1024,
-        #     temperature=0.7,
-        #     top_p=0.95,
-        # )
-
-        # Optional BYOK example: replace the TTS block above and set ELEVENLABS_API_KEY.
-        # from agora_agent.agentkit.vendors import ElevenLabsTTS
-        # tts = ElevenLabsTTS(
-        #     key=os.getenv("ELEVENLABS_API_KEY"),
-        #     model_id="eleven_flash_v2_5",
-        #     voice_id=os.getenv("ELEVENLABS_VOICE_ID", "pNInz6obpgDQGcFmaJgB"),
-        # )
-
-        agora_agent = AgoraAgent(
-            client=self.client,
-            instructions=ADA_PROMPT,
-            greeting=self.greeting,
-            failure_message="Please wait a moment.",
-            max_history=50,
-            turn_detection={
-                "config": {
-                    "speech_threshold": 0.5,
-                    "start_of_speech": {
-                        "mode": "vad",
-                        "vad_config": {
-                            "interrupt_duration_ms": 160,
-                            "prefix_padding_ms": 300,
-                        },
-                    },
-                    "end_of_speech": {
-                        "mode": "vad",
-                        "vad_config": {
-                            "silence_duration_ms": 480,
-                        },
-                    },
-                },
-            },
-)
-        # No RTM or data-channel switches: v3 sessions always deliver transcripts
-        # and agent state to the client over RTM.
-
         agora_agent = (
-            agora_agent
-            .with_stt(stt)
-            .with_llm(llm)
-            .with_tts(tts)
+            await AsyncSavedAgent.get(self.client, self.saved_id)
+            if self.saved_id else self.configuration()
         )
-
-        session = agora_agent.create_async_ephemeral_session(
+        session = agora_agent.create_async_session(
             channel=channel_name,
             agent_uid=str(agent_uid),
             remote_uids=[str(user_uid)],
@@ -203,7 +162,7 @@ class Agent:
 
         logger.info("Stopping Agora agent through the session API agent_id=%s", agent_id)
         try:
-            await self.client.v3.sessions.stop(agent_session_id=agent_id)
+            await self.client.sessions.stop(agent_session_id=agent_id)
         except ApiError as error:
             if _already_stopped(error):
                 logger.info("Agora agent already stopped agent_id=%s", agent_id)
@@ -217,3 +176,21 @@ def _already_stopped(error: ApiError) -> bool:
         return True
     reason = error.body.get("reason") if isinstance(error.body, dict) else None
     return error.status_code == 409 and reason in ("TaskNotRunning", "TaskConflict")
+
+
+async def save_agent() -> None:
+    """Provision the managed agent once, outside the session request path."""
+    saved = await Agent().configuration().save_async(name="Ada")
+    print(f"AGORA_SAVED_AGENT_ID={saved.id}")
+
+
+if __name__ == "__main__":
+    import argparse
+    from pathlib import Path
+    from dotenv import load_dotenv
+
+    parser = argparse.ArgumentParser(description="Create a saved Agora agent")
+    parser.add_argument("command", choices=["save"])
+    parser.parse_args()
+    load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=True)
+    asyncio.run(save_agent())

@@ -66,7 +66,7 @@ The same token grants RTC and RTM privileges only. It carries no ConvoAI service
 `server/src/agent.py` does not POST a hand-written JSON payload to Agora — it uses the SDK builder chain:
 
 ```python
-agent = (
+agora_agent = (
     AgoraAgent(...)
     .with_stt(DeepgramSTT(model="nova-3", language="en"))
     .with_llm(OpenAI(model="gpt-4o-mini", ...))
@@ -74,7 +74,7 @@ agent = (
                           voice_id="English_captivating_female1"))
 )
 
-session = agora_agent.create_async_ephemeral_session(
+session = agora_agent.create_async_session(
     channel=channel_name,
     agent_uid=str(agent_uid),
     remote_uids=[str(user_uid)],
@@ -85,7 +85,7 @@ session = agora_agent.create_async_ephemeral_session(
 agent_id = await session.start()  # v3 session ID
 ```
 
-This is an ephemeral v3 session: the config is sent with the start request and not saved. The v3 session API is a preview available only in `Area.US`. The agent sets no `advanced_features` or `parameters` and no `expires_in`, which v3 rejects. Interrupt, speak, and think are not available on these sessions.
+With `AGORA_SAVED_AGENT_ID`, use an `AsyncSavedAgent` handle in place of the inline builder. The agent sets no `advanced_features` or `parameters` and no `expires_in`, which v3 rejects. Interrupt, speak, and think are not available on these sessions.
 
 ## RTM Event Shapes (Client-Side)
 

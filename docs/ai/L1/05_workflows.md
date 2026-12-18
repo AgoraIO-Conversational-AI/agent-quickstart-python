@@ -25,7 +25,7 @@ Edit `server/src/agent.py`:
 - **LLM:** change the `OpenAI(...)` constructor (model, history, BYOK key, base URL).
 - **STT:** change the `DeepgramSTT(...)` constructor.
 - **TTS:** change the `MiniMaxTTS(...)` constructor (`model`, `voice_id`).
-- **Session:** edit `create_async_ephemeral_session(...)` arguments (`idle_timeout`, `max_duration`, `audio_scenario`).
+- **Session:** edit `create_async_session(...)` arguments (`idle_timeout`, `max_duration`, `audio_scenario`).
 - **Do not add** `advanced_features` (`enable_rtm`, `enable_tools`), `parameters` (`data_channel`, `enable_error_message`, `enable_metrics`, `audio_scenario`), or `expires_in`: v3 sessions reject them. RTM is always the data channel in v3.
 
 After editing, run `bun run verify:backend && bun run verify:web:api`.

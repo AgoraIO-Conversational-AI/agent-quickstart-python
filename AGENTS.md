@@ -25,7 +25,7 @@ The sections below (Start Here, Patterns, Anti-Patterns, etc.) remain the canoni
 - Backend: Python FastAPI in `server`
 - Web API facade: Next rewrites in `web/next.config.ts`
 - Auth: Token007 generated from `AGORA_APP_ID` and `AGORA_APP_CERTIFICATE`; client tokens from `/get_config` are RTC + RTM only (no ConvoAI service)
-- Agent SDK: `agora-agents==3.0.0a4` (v3 preview release); agents run as v3 ephemeral sessions (US-only preview)
+- Agent SDK pinned in `server/requirements.txt`. Use ephemeral RTC sessions by default or set `AGORA_SAVED_AGENT_ID` to reuse a saved agent.
 - Default agent config: managed Deepgram STT, OpenAI LLM, and MiniMax TTS
 
 ## Supported Modes

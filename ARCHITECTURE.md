@@ -34,7 +34,7 @@ Frontend: GET /api/get_config
 
 ```
 Frontend: POST /api/startAgent { channelName, rtcUid, userUid }
-  → Build a v3 ephemeral agent session (config not saved; US-only preview)
+  → Start an ephemeral RTC session or reuse AGORA_SAVED_AGENT_ID
   → Scope remote_uids to the requesting user
   → Start session and return its session ID as agent_id
 ```

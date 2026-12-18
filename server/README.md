@@ -80,7 +80,9 @@ agora quickstart env write ..
 
 **Note**: The service uses Token007 authentication generated from `AGORA_APP_ID` and `AGORA_APP_CERTIFICATE`. Third-party vendor keys are not required in this default managed setup. The current default chain matches the Next.js quickstart: `DeepgramSTT` (`nova-3`) + `OpenAI` (`gpt-4o-mini`) + `MiniMaxTTS` (`speech_2_6_turbo` / `English_captivating_female1`). The FastAPI sample now uses `AsyncAgora` so the request path matches the local Agora guidance for async frameworks.
 
-**v3 preview**: each `/startAgent` call starts a v3 ephemeral session (`create_async_ephemeral_session`; the agent config is sent with the request and not saved). The v3 session API is a preview available only in `Area.US`. `requirements.txt` pins the v3 preview release `agora-agents==3.0.0a4`.
+The server uses the v3 SDK revision pinned in `server/requirements.txt`. By default, each RTC session sends the managed agent configuration inline.
+
+To reuse a saved agent, run `python3 server/src/agent.py save` once from the repository root after configuring the server. This creates a new Ada agent in the configured Agora project. Copy the printed `AGORA_SAVED_AGENT_ID=...` line into `server/.env` and restart the backend. You can also use an existing agent ID from that project. Saved mode uses the remote configuration, so local prompt edits only affect inline sessions and future saves. Clear the setting and restart to return to ephemeral mode. The browser's `agent_id` remains the running session ID for stopping calls.
 
 ### 2. Install Dependencies
 
@@ -152,5 +154,5 @@ This project uses `agora-agents` (import `agora_agent`):
 - Agent builder: `agora_agent.agentkit.Agent` with fluent `.with_llm()` / `.with_tts()` / `.with_stt()` API
 - Default vendors: `DeepgramSTT`, `OpenAI`, `MiniMaxTTS` from `agora_agent.agentkit.vendors`
 - Optional BYOK examples in `src/agent.py`: `DeepgramSTT`, `OpenAI(api_key=...)`, `ElevenLabsTTS`
-- Session: `Agent.create_async_ephemeral_session(...)`; stop fallback: `client.v3.sessions.stop(agent_session_id=...)`
+- Session: `Agent.create_async_session(...)`; stop fallback: `client.sessions.stop(agent_session_id=...)`
 - Token: `agora_agent.generate_client_token` (RTC + RTM only)

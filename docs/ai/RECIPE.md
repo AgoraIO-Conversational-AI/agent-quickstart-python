@@ -57,7 +57,7 @@ Do not recreate Agora ConvoAI integration from memory. Provider schemas, SDK bui
 | ID | Surface | How to extend | Required follow-up |
 | -- | ------- | ------------- | ------------------ |
 | `api.routes` | `server/src/server.py`, `web/next.config.ts`, `web/src/services/api.ts` | Add FastAPI route, add rewrite, add browser fetch helper. | Extend `web/scripts/verify-api-contracts.ts`; add smoke coverage if the route belongs in local verification. |
-| `agent.managed-config` | `server/src/agent.py` | Change `ADA_PROMPT`, `DEFAULT_GREETING`, `turn_detection`, `OpenAI`, `DeepgramSTT`, `MiniMaxTTS`, or `create_async_ephemeral_session` options (`idle_timeout`, `max_duration`, `audio_scenario`). Do not add `advanced_features`, `parameters`, or `expires_in`; v3 rejects them. | Run backend compile and local FastAPI smoke checks; document new env vars in `server/.env.example`. |
+| `agent.managed-config` | `server/src/agent.py` | Change `ADA_PROMPT`, `DEFAULT_GREETING`, `turn_detection`, `OpenAI`, `DeepgramSTT`, `MiniMaxTTS`, or `create_async_session` options (`idle_timeout`, `max_duration`, `audio_scenario`). Do not add `advanced_features`, `parameters`, or `expires_in`; v3 rejects them. | Run backend compile and local FastAPI smoke checks; document new env vars in `server/.env.example`. |
 | `web.conversation-ui` | `web/src/components/*`, `web/src/lib/conversation.ts` | Customize pre-call, transcript, metrics, connection status, microphone, or visualizer UI. | Preserve RTC/RTM lifecycle ownership and transcript UID normalization. |
 | `verification.contracts` | `web/scripts/*.ts`, root `package.json` | Add contract checks for new browser/backend boundaries. | Keep checks runnable without live Agora credentials where possible. |
 
@@ -91,7 +91,7 @@ Do not recreate Agora ConvoAI integration from memory. Provider schemas, SDK bui
 - Exact managed-provider model names, VAD timing, voice IDs, and prompt text, as long as they remain documented extension points.
 - In-memory `Agent._sessions` implementation details; the stable behavior is start by channel/user and stop by returned `agent_id`.
 - Verification implementation internals under `web/scripts/`; the stable surface is the root script names and what they assert.
-- `agora-agents` SDK behavior; this branch pins the v3 preview release `3.0.0a4`, and the v3 session API it calls is a US-only preview.
+- `agora-agents` SDK behavior; this branch pins the v3 SDK revision in `server/requirements.txt`.
 
 ## Related Progressive Disclosure Docs
 

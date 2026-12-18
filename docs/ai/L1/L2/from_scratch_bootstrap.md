@@ -26,9 +26,9 @@ Why: provider schemas, SDK builder fields, token behavior, and RTM event details
 Implement these pieces in order:
 
 1. Create a bun workspace with `web` as a workspace member and root scripts that orchestrate backend, frontend, setup, doctor, verify, and clean tasks.
-2. Create `server/` with FastAPI, uvicorn, python-dotenv, and `agora-agents` in `server/requirements.txt`. This branch pins the v3 preview release `agora-agents==3.0.0a4`.
+2. Create `server/` with FastAPI, uvicorn, python-dotenv, and `agora-agents` in `server/requirements.txt`. This branch pins the v3 SDK by commit.
 3. Add `server/.env.example` with `AGORA_APP_ID`, `AGORA_APP_CERTIFICATE`, and optional `PORT`.
-4. Implement `server/src/agent.py` with an `Agent` class that reads env once, constructs `AsyncAgora(area=Area.US, ...)` (the v3 session API is a US-only preview), builds `AgoraAgent` with managed `DeepgramSTT`, `OpenAI`, `MiniMaxTTS`, starts ephemeral sessions with `create_async_ephemeral_session`, stores sessions by the returned session ID (exposed as `agent_id`), and stops by active session or `client.v3.sessions.stop(agent_session_id=...)`, treating 404 and 409 `TaskNotRunning`/`TaskConflict` as already stopped.
+4. Implement `server/src/agent.py` with an `Agent` class that reads env once, constructs `AsyncAgora(area=Area.US, ...)`, builds `AgoraAgent` with managed `DeepgramSTT`, `OpenAI`, `MiniMaxTTS`, starts ephemeral sessions with `create_async_session`, stores sessions by the returned session ID (exposed as `agent_id`), and stops by active session or `client.sessions.stop(agent_session_id=...)`, treating 404 and 409 `TaskNotRunning`/`TaskConflict` as already stopped.
 5. Implement `server/src/server.py` with `GET /get_config`, `POST /startAgent`, and `POST /stopAgent`; load `server/.env` relative to the source file.
 6. In `GET /get_config`, replace missing, zero, or negative UIDs with a generated non-zero UID, generate a one-hour RTC + RTM client token with `generate_client_token` (no ConvoAI service), and return `{ app_id, token, uid, channel_name, agent_uid }`.
 7. Create a Next.js App Router web app under `web/` with React, TypeScript, Tailwind, `agora-rtc-react`, `agora-rtm`, `agora-agent-client-toolkit`, and `agora-agent-uikit`.
@@ -47,7 +47,7 @@ Implement these pieces in order:
 - `AGENT_BACKEND_URL` is a Next server-time env var, not a `NEXT_PUBLIC_*` value.
 - Token generation produces a token usable for both RTC and RTM, and nothing else: client tokens never carry the ConvoAI service.
 - RTM login identity must match the token subject; renewal uses separate RTC and RTM `getConfig` calls when UIDs differ.
-- `Agent._sessions` is worker-local; `Agent.stop` falls back to the stateless `client.v3.sessions.stop` call when the session is not in memory.
+- `Agent._sessions` is worker-local; `Agent.stop` falls back to the stateless `client.sessions.stop` call when the session is not in memory.
 - `useJoin`, `useLocalMicrophoneTrack`, and `usePublish` own normal mount/unmount lifecycle cleanup.
 - Transcript normalization remaps toolkit `uid="0"` before rendering.
 - Do not set `advanced_features` or `parameters` (`enable_rtm`, `enable_tools`, `data_channel`, `enable_error_message`, `enable_metrics`) or `expires_in`: v3 sessions reject them. RTM is the only data channel and is always on, so transcripts and agent state arrive over RTM; metrics and agent error events are not delivered in the v3 preview.
