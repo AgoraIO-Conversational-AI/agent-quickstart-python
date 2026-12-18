@@ -5,10 +5,10 @@ High-level API for managing Agora Conversational AI Agents.
 """
 import logging
 import os
-import time
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
 from agora_agent import Area, AsyncAgora
+from agora_agent.core.api_error import ApiError
 from agora_agent.agentkit import Agent as AgoraAgent
 from agora_agent.agentkit.vendors import DeepgramSTT, MiniMaxTTS, OpenAI
 
@@ -27,15 +27,14 @@ DEFAULT_GREETING = "Hi there! I'm Ada, your virtual assistant from Agora. How ca
 class Agent:
     """
     High-level wrapper for Agora Conversational AI Agent operations.
-    
-    Uses AgentSession for full lifecycle management (start/stop),
-    which handles Token007 authentication automatically.
+
+    Start ephemeral RTC sessions. The SDK signs the agent's RTC + RTM token and
+    authenticates the REST calls from the App ID and App Certificate.
     """
     
     def __init__(self):
         self.app_id = os.getenv("AGORA_APP_ID")
         self.app_certificate = os.getenv("AGORA_APP_CERTIFICATE")
-        self.greeting = DEFAULT_GREETING
 
         if not self.app_id or not self.app_certificate:
             raise ValueError("AGORA_APP_ID and AGORA_APP_CERTIFICATE are required")
@@ -46,28 +45,13 @@ class Agent:
             app_certificate=self.app_certificate,
         )
 
-        # Track active sessions by agent_id
+        # Track active sessions by session ID
         self._sessions: Dict[str, Any] = {}
 
-    async def start(
-        self,
-        channel_name: str,
-        agent_uid: int,
-        user_uid: int,
-        output_audio_codec: Optional[str] = None,
-    ) -> Dict[str, Any]:
-        """Start agent with the same default vendor chain as the Next.js quickstart."""
-        if not channel_name or not str(channel_name).strip():
-            raise ValueError("channel_name is required and cannot be empty")
-        if agent_uid <= 0:
-            raise ValueError("agent_uid is required and cannot be empty")
-        if user_uid <= 0:
-            raise ValueError("user_uid is required and cannot be empty")
-
+    def configuration(self) -> AgoraAgent:
         # Default managed path: DeepgramSTT + OpenAI + MiniMaxTTS.
         llm = OpenAI(
             model="gpt-4o-mini",
-            greeting_message=self.greeting,
             failure_message="Please wait a moment.",
             max_history=15,
             max_tokens=1024,
@@ -77,80 +61,42 @@ class Agent:
         stt = DeepgramSTT(model="nova-3", language="en")
         tts = MiniMaxTTS(model="speech_2_6_turbo", voice_id="English_captivating_female1")
 
-        # Optional BYOK example: replace the STT block above and set DEEPGRAM_API_KEY.
-        # stt = DeepgramSTT(api_key=os.getenv("DEEPGRAM_API_KEY"), model="nova-3", language="en")
-
-        # Optional BYOK example: replace the LLM block above and set OPENAI_API_KEY.
-        # llm = OpenAI(
-        #     api_key=os.getenv("OPENAI_API_KEY"),
-        #     model="gpt-4o-mini",
-        #     greeting_message="Hello! I am your AI assistant. How can I help you?",
-        #     failure_message="I'm sorry, I'm having trouble processing your request.",
-        #     max_history=15,
-        #     max_tokens=1024,
-        #     temperature=0.7,
-        #     top_p=0.95,
-        # )
-
-        # Optional BYOK example: replace the TTS block above and set ELEVENLABS_API_KEY.
-        # from agora_agent.agentkit.vendors import ElevenLabsTTS
-        # tts = ElevenLabsTTS(
-        #     key=os.getenv("ELEVENLABS_API_KEY"),
-        #     model_id="eleven_flash_v2_5",
-        #     voice_id=os.getenv("ELEVENLABS_VOICE_ID", "pNInz6obpgDQGcFmaJgB"),
-        # )
-
-        parameters = {
-            "audio_scenario": "chorus",  # web client → ultra-low-latency chorus profile
-            "data_channel": "rtm",
-            "enable_error_message": True,
-            "enable_metrics": True,
-        }
-        if isinstance(output_audio_codec, str) and output_audio_codec.strip():
-            parameters["output_audio_codec"] = output_audio_codec.strip()
-
-        agora_agent = AgoraAgent(
+        return AgoraAgent(
             client=self.client,
             instructions=ADA_PROMPT,
-            greeting=self.greeting,
-            failure_message="Please wait a moment.",
-            max_history=50,
+            greeting=DEFAULT_GREETING,
             turn_detection={
-                "config": {
-                    "speech_threshold": 0.5,
-                    "start_of_speech": {
-                        "mode": "vad",
-                        "vad_config": {
-                            "interrupt_duration_ms": 160,
-                            "prefix_padding_ms": 300,
-                        },
-                    },
-                    "end_of_speech": {
-                        "mode": "vad",
-                        "vad_config": {
-                            "silence_duration_ms": 480,
-                        },
-                    },
+                "speech_threshold": 0.5,
+                "start_of_speech": {
+                    "type": "vad",
+                    "interrupt_duration_ms": 160,
+                    "prefix_padding_ms": 300,
                 },
+                "end_of_speech": {"type": "vad", "silence_duration_ms": 480},
             },
-            advanced_features={"enable_rtm": True, "enable_tools": True},
-            parameters=parameters,
-        )
-        
-        agora_agent = (
-            agora_agent
-            .with_stt(stt)
-            .with_llm(llm)
-            .with_tts(tts)
-        )
+        ).with_stt(stt).with_llm(llm).with_tts(tts)
 
-        session = agora_agent.create_async_session(
+    async def start(
+        self,
+        channel_name: str,
+        agent_uid: int,
+        user_uid: int,
+    ) -> Dict[str, Any]:
+        """Start agent with the same default vendor chain as the Next.js quickstart."""
+        if not channel_name or not str(channel_name).strip():
+            raise ValueError("channel_name is required and cannot be empty")
+        if agent_uid <= 0:
+            raise ValueError("agent_uid is required and cannot be empty")
+        if user_uid <= 0:
+            raise ValueError("user_uid is required and cannot be empty")
+
+        session = self.configuration().create_async_session(
             channel=channel_name,
             agent_uid=str(agent_uid),
             remote_uids=[str(user_uid)],
-            enable_string_uid=False,
             idle_timeout=30,
-            expires_in=3600,
+            max_duration=3600,  # hard stop after one hour (seconds)
+            audio_scenario="chorus",  # web client → ultra-low-latency chorus profile
         )
 
         logger.info(
@@ -161,6 +107,7 @@ class Agent:
         )
 
         try:
+            # start() returns the session ID, which /stopAgent needs.
             agent_id = await session.start()
         except Exception:
             logger.exception(
@@ -189,7 +136,7 @@ class Agent:
         }
 
     async def stop(self, agent_id: str) -> None:
-        """Stop a running agent. Falls back to the stateless client path."""
+        """Stop a running session. Falls back to the stateless session API."""
         if not agent_id or not str(agent_id).strip():
             raise ValueError("agent_id is required and cannot be empty")
 
@@ -200,12 +147,35 @@ class Agent:
                 logger.info("Stopped Agora agent from active session agent_id=%s", agent_id)
                 return
             except Exception:
-                # Fall back to the stateless SDK path if the in-memory session is stale.
+                # Fall back to the stateless session API if the in-memory session is stale.
                 logger.warning(
-                    "Failed to stop Agora agent from active session; falling back to client.stop_agent agent_id=%s",
+                    "Failed to stop Agora agent from active session; falling back to the session API agent_id=%s",
                     agent_id,
                     exc_info=True,
                 )
 
-        logger.info("Stopping Agora agent through client.stop_agent agent_id=%s", agent_id)
-        await self.client.stop_agent(agent_id)
+        logger.info("Stopping Agora agent through the session API agent_id=%s", agent_id)
+        try:
+            await self.client.sessions.stop(agent_session_id=agent_id)
+        except ApiError as error:
+            if _already_stopped(error):
+                logger.info("Agora agent already stopped agent_id=%s", agent_id)
+                return
+            raise
+
+
+def _already_stopped(error: ApiError) -> bool:
+    """404 TaskNotFound, or 409 TaskNotRunning / TaskConflict, means the session is gone or stopping."""
+    if error.status_code == 404:
+        return True
+    reason = error.body.get("reason") if isinstance(error.body, dict) else None
+    return error.status_code == 409 and reason in ("TaskNotRunning", "TaskConflict")
+
+# Optional alternative in a separate async provisioning script, outside start():
+# from agora_agent import AsyncSavedAgent
+# app = Agent()
+# saved = await app.configuration().save_async(name="Ada")  # Once. Store saved.id.
+# Later, load the handle once at startup and reuse it for RTC sessions:
+# handle = await AsyncSavedAgent.get(app.client, saved.id)
+# session = handle.create_async_session(channel="demo", agent_uid="111", remote_uids=["222"])
+# session_id = await session.start()

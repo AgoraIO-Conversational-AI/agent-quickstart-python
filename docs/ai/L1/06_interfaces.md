@@ -9,14 +9,14 @@
 | Path           | Method | Request                                                                              | Success (200)                                                                                | Errors                                                          |
 | -------------- | ------ | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
 | `/get_config`  | GET    | Query: optional `channel`, optional `uid`                                            | `{ "code": 0, "msg": "success", "data": { app_id, token, uid, channel_name, agent_uid } }`   | `500` if `agent is None`; exceptions via `_to_http_error`        |
-| `/startAgent`  | POST   | JSON `StartAgentRequest`: `channelName`, `rtcUid`, `userUid`, optional `parameters`  | `{ "code": 0, "msg": "success", "data": { agent_id, channel_name, status } }`                | `400` validation (`ValueError`); `500` runtime / generic        |
+| `/startAgent`  | POST   | JSON `StartAgentRequest`: `channelName`, `rtcUid`, `userUid`                         | `{ "code": 0, "msg": "success", "data": { agent_id, channel_name, status } }`                | `400` validation (`ValueError`); `500` runtime / generic        |
 | `/stopAgent`   | POST   | JSON `StopAgentRequest`: `agentId`                                                   | `{ "code": 0, "msg": "success" }`                                                            | Same shape                                                       |
 
 CORS middleware: `allow_origins=["*"]`, `allow_credentials=True`.
 
-`StartAgentRequest.parameters` is optional — the handler only reads `output_audio_codec` from it today.
+`StartAgentRequest` has no `parameters` field; extra JSON fields are ignored. `data.agent_id` carries the v3 session ID returned by `session.start()` (the wire shape is unchanged), and `/stopAgent` takes that value back as `agentId`.
 
-`get_config` treats missing, zero, and negative UIDs as "generate a random user UID" and returns the generated value. This keeps the single RTC+RTM token usable for RTM, where `0` is not a valid login subject.
+`get_config` treats missing, zero, and negative UIDs as "generate a random user UID" and returns the generated value. This keeps the single RTC + RTM token usable for RTM, where `0` is not a valid login subject.
 
 ## Next.js Rewrites
 
@@ -51,7 +51,7 @@ CORS middleware: `allow_origins=["*"]`, `allow_credentials=True`.
   "msg": "success",
   "data": {
     "app_id": "string",
-    "token": "string",          // built by generate_convo_ai_token, token_expire=3600
+    "token": "string",          // built by generate_client_token, token_expire=3600
     "uid": "string",            // serialized number
     "channel_name": "string",
     "agent_uid": "string"
@@ -59,14 +59,14 @@ CORS middleware: `allow_origins=["*"]`, `allow_credentials=True`.
 }
 ```
 
-The same token grants RTC and RTM privileges.
+The same token grants RTC and RTM privileges only. It carries no ConvoAI service, so it cannot call the Conversational AI REST API; tokens that authenticate REST calls stay server-side inside the SDK.
 
 ## Managed Agent Payload
 
 `server/src/agent.py` does not POST a hand-written JSON payload to Agora — it uses the SDK builder chain:
 
 ```python
-agent = (
+agora_agent = (
     AgoraAgent(...)
     .with_stt(DeepgramSTT(model="nova-3", language="en"))
     .with_llm(OpenAI(model="gpt-4o-mini", ...))
@@ -75,20 +75,21 @@ agent = (
 )
 
 session = agora_agent.create_async_session(
-    client=self.client,
     channel=channel_name,
     agent_uid=str(agent_uid),
     remote_uids=[str(user_uid)],
-    enable_string_uid=False,
     idle_timeout=30,
-    expires_in=3600,
+    max_duration=3600,
+    audio_scenario="chorus",
 )
-agent_id = await session.start()
+agent_id = await session.start()  # v3 session ID
 ```
+
+The agent sets no `advanced_features` or `parameters` and no `expires_in`, which v3 rejects. Interrupt, speak, and think are not available on these sessions.
 
 ## RTM Event Shapes (Client-Side)
 
-`AgoraVoiceAI` emits the same toolkit events as the other quickstarts:
+`AgoraVoiceAI` emits the same toolkit events as the other quickstarts. On v3 sessions RTM is the only data channel and is always on; transcripts and agent state arrive over RTM, but agent metrics and error events are not delivered in this preview, so `AGENT_METRICS` and `MESSAGE_ERROR` listeners stay idle:
 
 - `TRANSCRIPT_UPDATED` — `{ uid, text, status, timestamp }[]`
 - `AGENT_STATE_CHANGED` — `AgentState`

@@ -6,6 +6,13 @@
 
 Build a production-style voice agent with a Next.js web client and Python FastAPI backend. This quickstart includes live transcript, agent visualizer ([Agent UIKit](https://agoraio-conversational-ai.github.io/agent-uikit/)), and managed STT/LLM/TTS defaults.
 
+## Choose a quickstart
+
+- **RTC voice agent** is the CLI default. Follow the instructions below using your App ID and App Certificate.
+- **[Platform quickstart](platform/README.md)** manages saved agents, secrets, phone numbers and campaigns. Run `cd platform` and follow its setup using `AGORA_APP_ID` and server-side `AGORA_CUSTOMER_ID` and `AGORA_CUSTOMER_SECRET`. Outbound calls can reach real phone numbers.
+
+Each app has its own dependencies and environment file. Run one at a time to avoid port conflicts. For the previous RTC quickstart, pass `--ref v2` to `agora quickstart create`.
+
 ## Prerequisites
 
 - [Python 3.10+](https://www.python.org/)
@@ -35,6 +42,12 @@ Install the CLI (skip if already installed), scaffold the Python quickstart, ins
 3. Open [http://localhost:3000](http://localhost:3000) and click **Start conversation**.
 
 If the agent does not join or transcripts do not appear, run **`agora project doctor --deep`** to check credentials, feature enablement, network reachability, and local env binding.
+
+The server uses the v3 SDK revision pinned in `server/requirements.txt`. Each RTC session sends the managed agent configuration inline.
+
+If upgrading from the PyPI alpha, rerun `bun run setup` to rebuild the virtual environment. Both SDK builds report the same version, so pip can otherwise keep the older API.
+
+RTC sessions are ephemeral. The browser's `agent_id` identifies the running session for stopping calls. See the commented example in `server/src/agent.py` for optional one-time agent provisioning and reuse.
 
 ### Working from a clone of this repository
 
@@ -138,9 +151,9 @@ The browser talks to Next.js `/api/*` routes. In local mode, Next rewrites those
 ## How It Works
 
 1. Browser requests connection config from `/api/get_config`.
-2. Backend generates combined RTC+RTM config and returns channel + token.
+2. Backend generates an RTC + RTM client token (no ConvoAI service) and returns channel + token.
 3. Browser joins RTC/RTM and starts streaming audio.
-4. Browser calls `/api/startAgent`; backend starts the cloud agent session.
+4. Browser calls `/api/startAgent`; backend starts an ephemeral RTC session.
 5. Browser receives transcript and state updates over RTM, and `/api/stopAgent` ends the session.
 
 ## Repo Map

@@ -11,7 +11,7 @@ import logging
 import os
 import random
 import time
-from typing import Any, Dict, Optional
+from typing import Optional
 from dotenv import load_dotenv
 
 # The Agora CLI writes the Python quickstart environment to server/.env.
@@ -21,7 +21,7 @@ load_dotenv(os.path.join(_base_dir, '.env'), override=True)
 from fastapi import APIRouter, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-from agora_agent.agentkit.token import generate_convo_ai_token
+from agora_agent import generate_client_token
 from agent import Agent
 
 logger = logging.getLogger("uvicorn.error")
@@ -81,7 +81,6 @@ class StartAgentRequest(BaseModel):
     channelName: str
     rtcUid: int
     userUid: int
-    parameters: Optional[Dict[str, Any]] = None
 
 
 class StopAgentRequest(BaseModel):
@@ -117,8 +116,9 @@ async def get_config(
         app_id = os.getenv("AGORA_APP_ID")
         app_certificate = os.getenv("AGORA_APP_CERTIFICATE")
 
-        # Generate a one-hour RTC+RTM token and renew it client-side as needed.
-        token = generate_convo_ai_token(
+        # One-hour RTC + RTM token for the client: it can join the channel and read
+        # agent events over RTM, but cannot call the Conversational AI REST API.
+        token = generate_client_token(
             app_id=app_id,
             app_certificate=app_certificate,
             channel_name=channel_name,
@@ -154,15 +154,10 @@ async def start_agent(request: StartAgentRequest):
         )
 
     try:
-        output_audio_codec = None
-        if request.parameters:
-            output_audio_codec = request.parameters.get("output_audio_codec")
-
         result = await agent.start(
             channel_name=request.channelName,
             agent_uid=request.rtcUid,
             user_uid=request.userUid,
-            output_audio_codec=output_audio_codec,
         )
         return {"code": 0, "msg": "success", "data": result}
     except Exception as e:

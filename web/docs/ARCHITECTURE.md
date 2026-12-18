@@ -64,7 +64,7 @@ web/
   1. `LandingPage` calls `GET /api/get_config`
   2. Next rewrites to FastAPI `/get_config`
   3. Browser starts the agent via `POST /api/startAgent`, logs into RTM, and renders `ConversationComponent`
-  4. `ConversationComponent` joins RTC, initializes `AgoraVoiceAI`, publishes the microphone, and renders transcript/state/metrics
+  4. `ConversationComponent` joins RTC, initializes `AgoraVoiceAI`, publishes the microphone, and renders transcript/state/metrics (on v3 preview sessions, transcripts and state arrive over RTM, but agent metrics and error events are not delivered, so the metrics UI stays empty)
   5. End call posts `/api/stopAgent`, logs out of RTM, and clears browser state
 - Error handling: `ErrorBoundary`, `ConnectionStatusPanel`, and issue aggregation in `ConversationComponent`
 - Loading states: `LoadingSkeleton` and pre-call loading state

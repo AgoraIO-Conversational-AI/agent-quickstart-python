@@ -4,6 +4,8 @@ Tested: 2026-05-28
 Agent: Codex with read-only explorer sub-agents
 Repo: `agent-quickstart-python`
 
+> **Note:** These results record the 2026-05-28 docs test run and predate the v3 ephemeral-session change (HEAD `7b3c786`: `create_async_ephemeral_session`, `generate_client_token`, removal of `advanced_features`/`parameters`). The docs were updated for that change afterward; this docs test has not been rerun against them.
+
 ## Summary
 
 - Total questions: 6
