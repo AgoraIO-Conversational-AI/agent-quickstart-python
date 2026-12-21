@@ -18,6 +18,8 @@ CORS middleware: `allow_origins=["*"]`, `allow_credentials=True`.
 
 `get_config` treats missing, zero, and negative UIDs as "generate a random user UID" and returns the generated value. This keeps the single RTC + RTM token usable for RTM, where `0` is not a valid login subject.
 
+GA RTC transport limits apply at the boundary: `channel` / `channelName` is at most 64 UTF-8 bytes, and `uid`, `rtcUid`, and `userUid` are at most `2147483647` (the GA cap for integer `uid` and `subscribe_uids`). `get_config` answers `400` for an out-of-range `uid` or `channel`, and `Agent.start` raises `ValueError` (`400`) before any SDK call. Generated agent UIDs (8 digits) and user UIDs (at most 7 digits) always fit.
+
 ## Next.js Rewrites
 
 `web/next.config.ts` registers these only when `AGENT_BACKEND_URL` is set:
@@ -85,7 +87,7 @@ session = agora_agent.create_async_session(
 agent_id = await session.start()  # v3 session ID
 ```
 
-The agent sets no `advanced_features` or `parameters` and no `expires_in`, which v3 rejects. Interrupt, speak, and think are not available on these sessions.
+The agent sets no `advanced_features` or `parameters` and no `expires_in`, which v3 rejects. The SDK pin targets the Clause GA contract: the start returns `201` with a lowercase `Session` (`starting`/`running`/`stopping`/`stopped`/`failed`), MiniMax always sends `voice_setting.speed` (default `1`), and `:stop` may return `stopping`. GA session actions (`:speak`, `:inject`, bodyless `:interrupt`) exist in the SDK, but this quickstart does not expose them; `think` is not available on v3 sessions.
 
 ## RTM Event Shapes (Client-Side)
 

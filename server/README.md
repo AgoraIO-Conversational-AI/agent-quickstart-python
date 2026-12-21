@@ -140,6 +140,8 @@ curl -X POST http://localhost:8000/stopAgent \
 
 `/startAgent` takes `channelName`, `rtcUid`, and `userUid`; the session sets `idle_timeout=30`, `max_duration=3600`, and `audio_scenario="chorus"`. RTM is the only data channel in v3 and is always on, so transcripts and agent state arrive over RTM; agent metrics and error events are not delivered in this preview. `/stopAgent` stops the in-memory session or falls back to the stateless v3 session stop, and treats an already-stopped session as success.
 
+The v3 GA contract caps the RTC channel name at 64 UTF-8 bytes and integer UIDs at `2147483647`. `/get_config` returns `400` for a larger `uid` or longer `channel`, and `/startAgent` returns `400` for a longer `channelName` or a larger `rtcUid`/`userUid`.
+
 The repo-level `bun run verify:local:fastapi` check exercises this FastAPI app through the Next proxy path, but it swaps in a fake agent implementation so route wiring can be verified without depending on a live agent start.
 
 ## Requirements

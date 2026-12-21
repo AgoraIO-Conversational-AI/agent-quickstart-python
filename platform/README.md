@@ -6,8 +6,8 @@ A standalone web application for managing Agora Conversational AI v3
 resources and testing outbound voice agents.
 
 > **v3 preview.** The backend pins the
-> [Python SDK source](https://github.com/AgoraIO/agora-agents-python/commit/cb9118d81ee9078c9b51dbd3c99f1e552d1a9629)
-> while the release is pending. This revision exposes resources directly on
+> [Python SDK source](https://github.com/AgoraIO/agora-agents-python/commit/e4fce6eaf46552b7255a53672d69a0689eca2f4e)
+> (Clause GA contract alignment) while the release is pending. This revision exposes resources directly on
 > `AsyncAgora`, including `client.agents` and `client.sessions`. Reinstall
 > the server dependencies when upgrading from the earlier PyPI preview.
 
@@ -270,9 +270,32 @@ Production defaults to SSO. `AUTH_MODE=bypass` is ignored in production unless
    server-side.
 
 Resources: `agents`, `secrets` (id = set name), `numbers`, `campaigns`
-(actions `pause`, `resume`, `cancel`), and `sessions` (read-only plus `stop`).
-List routes pass through only `limit`, `cursor`, `order`, and for sessions
-`status`, `channel`, `started_after`, `started_before` (for campaigns `status`).
+(actions `pause`, `resume`, `cancel`), and `sessions` (read-only plus the GA
+actions `stop`, `speak`, `inject`, and `interrupt`). `stop` and `interrupt`
+take no body; `speak` (`text` up to 512 UTF-8 bytes, optional `if_busy` and
+`interruption`) and `inject` (`messages`, optional `if_busy` and
+`interruption`) bodies are validated against the SDK signature and return a
+`SessionActionReceipt`. List routes pass through only `limit`, `cursor`,
+`order`, and for campaigns `status`. Sessions take `limit`, `cursor`,
+lowercase `status` (for example `running,stopped`), `channel`,
+`started_after`, and `started_before`; GA sessions have no `order` parameter.
+
+Session reads return the GA `Session`: lowercase `status` (`idle`, `starting`,
+`running`, `stopping`, `stopped`, `failed`), `agent_id`, `create_ts`, nullable
+`start_ts`/`stop_ts`, and a structured `failure` (`code`, `message`,
+`provider`, `ts`). Session history matches the selected agent by `agent_id`,
+falling back to the agent name when a session has none. Starts return `201`.
+
+Agent PATCH bodies are JSON merge patches built from the loaded agent. The UI
+never sends `pipeline: null`, sends managed credentials as
+`{"mode": "managed"}` without `fields`, resets a removed variable `extract` or
+`required` to `false`, never echoes the read-only `pipeline.tts.model`, and
+replaces the pipeline whole when `pipeline.mode` changes. The retired `humeai`
+TTS vendor is not offered. ARES accepts optional `keywords`.
+
+Campaign recipients may be E.164 numbers or SIP users/extensions, matching the
+GA contact pattern (`+digits` or `[A-Za-z0-9][A-Za-z0-9_.-]*`, at most 30
+characters). Test calls still require an E.164 destination.
 
 ### Outbound test call
 
@@ -280,7 +303,7 @@ List routes pass through only `limit`, `cursor`, `order`, and for sessions
    (v3 number UUID) to `/api/call`.
 2. The server calls `client.sessions.start` using Customer ID and Customer
    Secret. Telephony uses the registered number UUID in `from` and the E.164
-   destination in `to`. No RTC channel, UID, or RTC token is needed. The idle
+   destination in `to` (`+` followed by 2 to 15 digits, first digit 1–9). No RTC channel, UID, or RTC token is needed. The idle
    timeout is 120 seconds and the maximum duration is 300 seconds.
 3. The browser polls `/api/v3/sessions/{agentSessionId}`, which calls
    `client.sessions.get` with the returned `agent_session_id`. A successful
@@ -300,6 +323,7 @@ List routes pass through only `limit`, `cursor`, `order`, and for sessions
 | `GET`, `PATCH`, `DELETE` | `/api/v3/{resource}/{id}` | Retrieve, update, delete (`sessions`: retrieve only) |
 | `POST` | `/api/v3/campaigns/{id}/{pause,resume,cancel}` | Campaign actions |
 | `POST` | `/api/v3/sessions/{id}/stop` | Stop a running session |
+| `POST` | `/api/v3/sessions/{id}/{speak,inject,interrupt}` | GA session actions |
 | `POST` | `/api/call` | Place a one-off outbound test call |
 
 The browser calls the local `/api/v3/sessions/{id}/stop` route. The SDK sends a bodyless `POST /sessions/{agent_session_id}:stop` to Agora. Use the runtime session ID. A `stopping` result is pending, so retrieve the session to confirm completion.
@@ -347,7 +371,8 @@ return JSON `405` responses. They are never handled by the SPA fallback.
   `request_options`, or conditional/idempotency headers.
 - Preserve upstream status codes and JSON bodies returned by the SDK.
 - Validate outbound call input before starting a session.
-- Keep `agentSessionId` nullable and default missing call status to `STARTING`.
+- Keep `agentSessionId` nullable and default missing call status to `starting`
+  (GA statuses are lowercase; compare them case-insensitively).
 - Register API routes before the SPA fallback. Unknown `/api/*` paths must
   return JSON, not `index.html`.
 - Use bounded timeouts for every external request.
@@ -369,6 +394,7 @@ Run the full local validation:
 .venv/bin/python -m pytest -q server/tests
 cd client
 pnpm typecheck
+pnpm test   # GA contract helpers, runs with Bun
 pnpm build
 ```
 

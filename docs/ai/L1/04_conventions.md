@@ -59,7 +59,7 @@ There is **no ESLint config file** in `web/` — Biome is the only TS/JS linter.
 
 ## Testing
 
-- Python: `pytest tests -v` in `server/` (deps in `requirements.txt` + `requirements-dev.txt`; CI runs it). The suite needs no Agora cloud: it covers `Agent.start` session arguments (`audio_scenario="chorus"`, no `advanced_features`/`parameters`), stop fallback and already-stopped handling, and `/get_config`, including decoding the token to assert its services are exactly RTC + RTM. `bun run verify:backend` only runs `py_compile` so syntax regressions surface; it does not execute imports or catch runtime SDK/env failures.
+- Python: `pytest tests -v` in `server/` (deps in `requirements.txt` + `requirements-dev.txt`; CI runs it). The suite needs no Agora cloud: it covers `Agent.start` session arguments (`audio_scenario="chorus"`, no `advanced_features`/`parameters`, GA `201` start, MiniMax `speed: 1`, 64-byte channel and `2147483647` UID caps), stop fallback and already-stopped handling (including `V3ApiError` 404/409 bodies and a `stopping` stop result), and `/get_config`, including decoding the token to assert its services are exactly RTC + RTM. `bun run verify:backend` only runs `py_compile` so syntax regressions surface; it does not execute imports or catch runtime SDK/env failures.
 - TS: no Vitest harness. The verification suite has **four layers** (see `docs/ai/L1/L2/verification_scripts.md`): Python compile, contract harness (`verify-api-contracts.ts`), rewrite stub (`verify-local-proxy.ts`), and FakeAgent FastAPI smoke (`verify-local-fastapi.ts`). The `verify:web:build` step rounds them out.
 - Add Python tests under `server/tests/`; `conftest.py` provides a `FakeAgent`-backed FastAPI `client` fixture.
 

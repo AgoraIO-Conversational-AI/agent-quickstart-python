@@ -57,11 +57,11 @@ fastapi>=0.100.0
 uvicorn>=0.20.0
 requests>=2.31.0
 python-dotenv>=1.0.0
-agora-agents @ https://github.com/AgoraIO/agora-agents-python/archive/cb9118d81ee9078c9b51dbd3c99f1e552d1a9629.zip
+agora-agents @ https://github.com/AgoraIO/agora-agents-python/archive/e4fce6eaf46552b7255a53672d69a0689eca2f4e.zip
 socksio>=1.0.0
 ```
 
-`agora-agents` is pinned to the v3 SDK revision in `server/requirements.txt`, which includes `generate_client_token`.
+`agora-agents` is pinned to the v3 SDK revision in `server/requirements.txt` (the Clause GA alignment, `e4fce6e`), which includes `generate_client_token`.
 
 The v3 session API used by `Agent.start` is a preview available only in `Area.US`.
 
