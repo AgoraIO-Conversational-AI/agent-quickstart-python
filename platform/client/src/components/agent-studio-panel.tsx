@@ -36,7 +36,9 @@ import { isValidPhoneNumber, PhoneField } from "@/components/phone-field";
 import { Textarea } from "@/components/ui/textarea";
 import { formatTimestamp, v3Fetch, v3ListAll } from "@/components/v3-api";
 import {
+  ARES_MAX_KEYWORDS,
   agentUpdatePatch,
+  aresStage,
   campaignContactsFromText,
   credentialFieldName,
   isHttpEndpoint,
@@ -940,6 +942,14 @@ export function AgentStudioPanel({
 
     if (
       purpose !== "baseline" &&
+      asrVendor === "ares" &&
+      Array.isArray(asrParams.keywords) &&
+      asrParams.keywords.length > ARES_MAX_KEYWORDS
+    ) {
+      throw new Error(`ARES accepts at most ${ARES_MAX_KEYWORDS} keywords.`);
+    }
+    if (
+      purpose !== "baseline" &&
       ttsVendor === "generic_http" &&
       !isHttpEndpoint(ttsParams.url)
     ) {
@@ -1000,11 +1010,7 @@ export function AgentStudioPanel({
         mode: "cascaded",
         asr:
           asrVendor === "ares"
-            ? {
-                vendor: "ares",
-                language: asrLanguage.trim(),
-                credential: { mode: "managed" },
-              }
+            ? aresStage(asrLanguage.trim(), asrParams)
             : withCredential(
                 "asr",
                 asrVendor,
@@ -2094,15 +2100,27 @@ export function AgentStudioPanel({
                   const moduleControl =
                     type === "asr" ? (
                       asrVendor === "ares" ? (
-                        <div className="max-w-sm space-y-2">
-                          <Label htmlFor="asrLanguage">Language</Label>
-                          <Input
-                            id="asrLanguage"
-                            value={asrLanguage}
-                            onChange={(event) => setAsrLanguage(event.target.value)}
-                            placeholder="en-US"
-                            required
+                        <div className="space-y-4">
+                          <div className="max-w-sm space-y-2">
+                            <Label htmlFor="asrLanguage">Language</Label>
+                            <Input
+                              id="asrLanguage"
+                              value={asrLanguage}
+                              onChange={(event) => setAsrLanguage(event.target.value)}
+                              placeholder="en-US"
+                              required
+                            />
+                          </div>
+                          <ProviderConfigFields
+                            kind="asr"
+                            managed
+                            vendor="ares"
+                            values={asrProviderValues}
+                            onChange={setAsrProviderValues}
                           />
+                          <p className="text-muted-foreground text-xs">
+                            Words ARES should recognize more reliably, separated by commas. Up to {ARES_MAX_KEYWORDS}.
+                          </p>
                         </div>
                       ) : (
                         <div className="space-y-4">

@@ -282,6 +282,8 @@ List routes pass through only `limit`, `cursor`, `order`, and for sessions
 - **Generic HTTP** TTS connects any OpenAI-compatible speech service. It needs
   an `http://` or `https://` endpoint and your own key. Everything else is
   optional. The endpoint is stored in `pipeline.tts.url`, not in `params`.
+- **ARES** speech recognition accepts up to 128 optional keywords, sent in
+  `pipeline.asr.params.keywords`. ARES always stays Agora managed.
 - Campaign recipients can be E.164 numbers or SIP usernames of up to 30
   characters. Test calls need an E.164 number.
 

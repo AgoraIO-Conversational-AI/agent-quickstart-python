@@ -22,7 +22,7 @@ const choices = (...values: string[]) => values.map((value) => ({ label: value, 
 const rates = choices("8000", "16000", "22050", "24000", "44100", "48000");
 
 const ASR: Record<string, Field[]> = {
-  ares: [],
+  ares: [f("keywords", "Keywords (optional)", { type: "csv", placeholder: "Agora, conversational AI" })],
   deepgram: [f("model", "Model", { type: "select", defaultValue: "nova-3", options: choices("nova-3", "nova-2"), section: "model" }), f("url", "WebSocket URL", { type: "url", defaultValue: "wss://api.deepgram.com/v1/listen" }), f("keyterm", "Keywords", { placeholder: "Agora%20Winnfield" })],
   microsoft: [f("phrase_list", "Phrase list", { type: "csv", placeholder: "Agora, conversational AI" })],
   openai: [f("input_audio_transcription.model", "Model", { defaultValue: "gpt-4o-mini-transcribe", required: true, section: "model" }), f("input_audio_transcription.prompt", "Transcription prompt", { type: "textarea", defaultValue: "Transcribe the caller accurately." })],
@@ -81,7 +81,7 @@ export function withoutFormFields(kind: Kind, vendor: string, params: Record<str
   }
   return rest;
 }
-export function buildProviderParams(kind: Kind, vendor: string, values: ProviderConfigValues, language?: string) { const params: Record<string, unknown> = {}; fieldsFor(kind, vendor).forEach((field) => { const value = values[field.path]; if (value === "" || value === undefined) return; const parsed = field.type === "number" || field.type === "select" && /^\d+(\.\d+)?$/.test(String(value)) ? Number(value) : field.type === "csv" ? String(value).split(",").map((item) => item.trim()).filter(Boolean) : value; setNested(params, field.path, parsed); }); if (kind === "asr" && languagePaths[vendor] && language?.trim()) setNested(params, languagePaths[vendor], language.trim()); return params; }
+export function buildProviderParams(kind: Kind, vendor: string, values: ProviderConfigValues, language?: string) { const params: Record<string, unknown> = {}; fieldsFor(kind, vendor).forEach((field) => { const value = values[field.path]; if (value === "" || value === undefined) return; const parsed = field.type === "number" || field.type === "select" && /^\d+(\.\d+)?$/.test(String(value)) ? Number(value) : field.type === "csv" ? String(value).split(",").map((item) => item.trim()).filter(Boolean) : value; if (Array.isArray(parsed) && parsed.length === 0) return; setNested(params, field.path, parsed); }); if (kind === "asr" && languagePaths[vendor] && language?.trim()) setNested(params, languagePaths[vendor], language.trim()); return params; }
 
 function VoiceField({
   id,

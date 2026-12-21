@@ -502,7 +502,7 @@ def test_v3_session_actions_are_post_only(upstream) -> None:
     assert client.post("/api/v3/campaigns/c1/speak").status_code == 404
 
 
-def test_v3_agent_create_accepts_generic_http_tts(upstream) -> None:
+def test_v3_agent_create_accepts_generic_http_tts_and_ares_keywords(upstream) -> None:
     calls, responses = upstream
     responses[("POST", f"{PROJECT}/agents")] = httpx.Response(201, json={"agent_id": AGENT_ID})
     managed = {"mode": "managed"}
@@ -510,7 +510,12 @@ def test_v3_agent_create_accepts_generic_http_tts(upstream) -> None:
         "agent_name": "Support",
         "pipeline": {
             "mode": "cascaded",
-            "asr": {"vendor": "ares", "language": "en-US", "credential": managed},
+            "asr": {
+                "vendor": "ares",
+                "language": "en-US",
+                "params": {"keywords": ["Agora", "ConvoAI"]},
+                "credential": managed,
+            },
             "llm": {"vendor": "openai", "params": {"model": "gpt-4o-mini"}, "credential": managed},
             "tts": {
                 "vendor": "generic_http",

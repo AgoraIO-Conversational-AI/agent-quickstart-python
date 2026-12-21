@@ -2,7 +2,13 @@ import { describe, expect, test } from "bun:test";
 
 import { TTS_VOICE_FIELD_PATHS, TTS_VOICE_URLS } from "../src/data/tts-voice-catalogs";
 import {
+  buildProviderParams,
+  providerValuesFromParams,
+  withoutFormFields,
+} from "../src/components/provider-config-fields";
+import {
   agentUpdatePatch,
+  aresStage,
   campaignContactPhone,
   campaignContactsFromText,
   credentialFieldName,
@@ -356,5 +362,40 @@ describe("Generic HTTP TTS", () => {
     const params = { base_url: "https://api.openai.com/v1" };
     expect(ttsFormParams({ vendor: "openai", params })).toEqual(params);
     expect(ttsStage("openai", params)).toEqual({ vendor: "openai", params });
+  });
+});
+
+describe("ARES keywords", () => {
+  // The same steps the editor takes with the saved params and the form values.
+  const stage = (saved: Record<string, unknown>, keywords: string) =>
+    aresStage("en-US", {
+      ...withoutFormFields("asr", "ares", saved),
+      ...buildProviderParams("asr", "ares", { keywords }, "en-US"),
+    });
+  const agent = (asr: Record<string, unknown>) => ({ pipeline: { mode: "cascaded", asr } });
+
+  test("are optional and stay Agora managed", () => {
+    const managed = { vendor: "ares", language: "en-US", credential: { mode: "managed" } };
+    expect(stage({}, "")).toEqual(managed);
+    expect(stage({}, " , ")).toEqual(managed);
+    expect(stage({}, "Agora, ConvoAI,")).toEqual({
+      ...managed,
+      params: { keywords: ["Agora", "ConvoAI"] },
+    });
+  });
+
+  test("load into the form, and clearing the field removes them", () => {
+    const saved = { keywords: ["Agora", "ConvoAI"], other: 1 };
+    const { keywords } = providerValuesFromParams("asr", "ares", saved);
+    expect(keywords).toBe("Agora, ConvoAI");
+    const baseline = agent(stage(saved, String(keywords)));
+    const loaded = agent({ ...stage(saved, ""), params: saved });
+    expect(agentUpdatePatch(loaded, baseline, agent(stage(saved, String(keywords))))).toEqual({});
+    expect(agentUpdatePatch(loaded, baseline, agent(stage(saved, "")))).toEqual({
+      pipeline: { asr: { params: { keywords: null } } },
+    });
+    expect(agentUpdatePatch(loaded, baseline, agent(stage(saved, "Agora")))).toEqual({
+      pipeline: { asr: { params: { keywords: ["Agora"] } } },
+    });
   });
 });

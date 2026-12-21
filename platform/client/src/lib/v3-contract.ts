@@ -371,3 +371,18 @@ export function ttsStage(
 export function isHttpEndpoint(url: unknown): boolean {
   return typeof url === "string" && /^https?:\/\/[^/]/i.test(url);
 }
+
+export const ARES_MAX_KEYWORDS = 128;
+
+// ARES always uses Agora-managed credentials. Its optional keywords go in params.
+export function aresStage(
+  language: string,
+  params: Record<string, unknown>,
+): Record<string, unknown> {
+  return {
+    vendor: "ares",
+    language,
+    credential: { mode: "managed" },
+    ...(Object.keys(params).length > 0 ? { params } : {}),
+  };
+}
