@@ -392,8 +392,25 @@ def test_call_starts_telephony_session(upstream) -> None:
     assert calls[0].headers["authorization"].startswith("Basic ")
     assert sent["labels"] == {"source": "quickstart", "agent_id": AGENT_ID}
     assert sent["agent_id"] == AGENT_ID
-    assert sent["transport"] == {"type": "telephony", "from": NUMBER_ID, "to": "+15555550123"}
+    assert sent["transport"] == {
+        "type": "telephony",
+        "from": NUMBER_ID,
+        "to": "+15555550123",
+        "call_policy": {"end_call": {"on_user_request": True}},
+    }
     assert sent["lifecycle"] == {"idle_timeout_ms": 120000, "max_duration_ms": 300000}
+
+    client.post(
+        "/api/call",
+        json={
+            "to": "+15555550123",
+            "agentId": AGENT_ID,
+            "phoneNumberId": NUMBER_ID,
+            "hangUpOnGoodbye": False,
+        },
+    )
+    sent = json.loads(calls[1].content)
+    assert sent["transport"]["call_policy"] == {"end_call": {"on_user_request": False}}
 
 
 @pytest.mark.parametrize(

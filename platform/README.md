@@ -316,7 +316,11 @@ List routes pass through only `limit`, `cursor`, `order`, and for sessions
    Secret. Telephony uses the registered number UUID in `from` and the E.164
    destination in `to`. No RTC channel, UID, or RTC token is needed. The idle
    timeout is 120 seconds and the maximum duration is 300 seconds.
-3. The browser polls `/api/v3/sessions/{agentSessionId}`, which calls
+3. The agent hangs up by itself when the caller says goodbye. The **Hang up when
+   the caller says goodbye** checkbox, on by default, sets
+   `transport.call_policy.end_call.on_user_request`. Campaigns have the same
+   checkbox and setting. It applies to phone calls only.
+4. The browser polls `/api/v3/sessions/{agentSessionId}`, which calls
    `client.sessions.get` with the returned `agent_session_id`. A successful
    start confirms session creation. The recipient may still be ringing.
 

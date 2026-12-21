@@ -391,7 +391,15 @@ async def place_call(request: Request) -> JSONResponse:
         client = get_v3_client(selected_project_app_id(request))
         session = await client.sessions.start(
             agent_id=agent_id,
-            transport={"type": "telephony", "from": number_id, "to": phone},
+            transport={
+                "type": "telephony",
+                "from": number_id,
+                "to": phone,
+                # The agent hangs up when the caller says goodbye, unless turned off.
+                "call_policy": {
+                    "end_call": {"on_user_request": body.get("hangUpOnGoodbye") is not False}
+                },
+            },
             lifecycle={"idle_timeout_ms": 120_000, "max_duration_ms": 300_000},
             labels={"source": "quickstart", "agent_id": agent_id},
         )
