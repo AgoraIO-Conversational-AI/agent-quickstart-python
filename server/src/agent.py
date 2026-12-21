@@ -23,6 +23,11 @@ If you do not know a specific fact about Agora, say so plainly and suggest check
 
 DEFAULT_GREETING = "Hi there! I'm Ada, your virtual assistant from Agora. How can I help?"
 
+# Clause GA RTC transport limits: `transport.channel` is at most 64 bytes, and an
+# integer `uid` / `subscribe_uids` entry is at most 2147483647 (signed 32-bit).
+MAX_CHANNEL_NAME_BYTES = 64
+MAX_RTC_UID = 2147483647
+
 
 class Agent:
     """
@@ -85,10 +90,14 @@ class Agent:
         """Start agent with the same default vendor chain as the Next.js quickstart."""
         if not channel_name or not str(channel_name).strip():
             raise ValueError("channel_name is required and cannot be empty")
+        if len(str(channel_name).encode("utf-8")) > MAX_CHANNEL_NAME_BYTES:
+            raise ValueError(f"channel_name must be at most {MAX_CHANNEL_NAME_BYTES} bytes")
         if agent_uid <= 0:
             raise ValueError("agent_uid is required and cannot be empty")
         if user_uid <= 0:
             raise ValueError("user_uid is required and cannot be empty")
+        if agent_uid > MAX_RTC_UID or user_uid > MAX_RTC_UID:
+            raise ValueError(f"agent_uid and user_uid must be at most {MAX_RTC_UID}")
 
         session = self.configuration().create_async_session(
             channel=channel_name,
@@ -107,7 +116,7 @@ class Agent:
         )
 
         try:
-            # start() returns the session ID, which /stopAgent needs.
+            # start() returns the session ID (GA responds 201 with a Session), which /stopAgent needs.
             agent_id = await session.start()
         except Exception:
             logger.exception(
@@ -143,6 +152,7 @@ class Agent:
         session = self._sessions.pop(agent_id, None)
         if session:
             try:
+                # A GA stop can return `stopping`; the session then ends on its own.
                 await session.stop()
                 logger.info("Stopped Agora agent from active session agent_id=%s", agent_id)
                 return
@@ -165,10 +175,16 @@ class Agent:
 
 
 def _already_stopped(error: ApiError) -> bool:
-    """404 TaskNotFound, or 409 TaskNotRunning / TaskConflict, means the session is gone or stopping."""
+    """404 TaskNotFound, or 409 TaskNotRunning / TaskConflict, means the session is gone or stopping.
+
+    The SDK raises `V3ApiError` (an `ApiError` subclass) with a parsed `reason`;
+    fall back to the JSON body for plain `ApiError` instances.
+    """
     if error.status_code == 404:
         return True
-    reason = error.body.get("reason") if isinstance(error.body, dict) else None
+    reason = getattr(error, "reason", None)
+    if not reason and isinstance(error.body, dict):
+        reason = error.body.get("reason")
     return error.status_code == 409 and reason in ("TaskNotRunning", "TaskConflict")
 
 # Optional alternative in a separate async provisioning script, outside start():

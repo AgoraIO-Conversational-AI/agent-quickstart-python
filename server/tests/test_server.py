@@ -130,3 +130,21 @@ def test_misconfigured_agent_returns_500(client, server_module):
         == 500
     )
     assert client.post("/stopAgent", json={"agentId": "x"}).status_code == 500
+
+
+def test_get_config_agent_uid_fits_ga_integer_uid_cap(client):
+    data = client.get("/get_config").json()["data"]
+    assert 0 < int(data["agent_uid"]) <= 2147483647
+    assert 0 < int(data["uid"]) <= 2147483647
+
+
+def test_get_config_rejects_uid_beyond_ga_cap(client):
+    response = client.get("/get_config", params={"uid": 2147483648})
+    assert response.status_code == 400
+    assert "2147483647" in response.json()["detail"]
+
+
+def test_get_config_rejects_channel_beyond_64_bytes(client):
+    response = client.get("/get_config", params={"channel": "c" * 65})
+    assert response.status_code == 400
+    assert client.get("/get_config", params={"channel": "c" * 64}).status_code == 200
