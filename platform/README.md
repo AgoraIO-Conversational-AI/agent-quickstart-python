@@ -299,6 +299,8 @@ List routes pass through only `limit`, `cursor`, `order`, and for sessions
   moves to an Agora managed provider for a moment, then to the one you chose. If
   the second update fails, the form tells you so that you can fix it and save
   again.
+- Copying a realtime agent makes a cascaded agent with default settings, because
+  its provider key cannot be read back. The form warns you about this.
 - **ARES** speech recognition accepts up to 128 optional keywords, sent in
   `pipeline.asr.params.keywords`. ARES always stays Agora managed.
 - Creating a secret set or a campaign sends an `Idempotency-Key` header, so a
