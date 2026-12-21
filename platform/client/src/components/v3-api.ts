@@ -1,4 +1,4 @@
-// Browser helpers for the backend's `/api/v3/*` routes (Agora Conversational AI v3 preview).
+// Browser helpers for the backend's `/api/v3/*` routes (Agora Conversational AI v3).
 
 export type V3List<T> = {
   data?: { count?: number; list?: T[] };
@@ -7,12 +7,20 @@ export type V3List<T> = {
 };
 
 export type SessionStatus =
-  | "IDLE"
-  | "STARTING"
-  | "RUNNING"
-  | "STOPPING"
-  | "STOPPED"
-  | "FAILED";
+  | "idle"
+  | "starting"
+  | "running"
+  | "stopping"
+  | "stopped"
+  | "failed";
+
+/** Why a session failed, when the API reports it. */
+export type SessionFailure = {
+  code: string;
+  message: string;
+  provider?: string | null;
+  ts?: number;
+};
 
 export type SessionAnalysis = {
   status?: "pending" | "completed" | "failed" | "skipped";
@@ -25,10 +33,14 @@ export type SessionAnalysis = {
 export type SessionDetail = {
   agent_session_id: string;
   agent_name?: string;
-  start_ts?: number;
+  agent_id?: string | null;
+  labels?: Record<string, string>;
+  create_ts?: number;
+  start_ts?: number | null;
   stop_ts?: number | null;
   status?: SessionStatus | string;
   message?: string | null;
+  failure?: SessionFailure | null;
   analysis?: SessionAnalysis | null;
 };
 
@@ -47,11 +59,15 @@ export function apiError(value: unknown, fallback: string): string {
 
 export async function v3Fetch<T = unknown>(
   path: string,
-  init?: RequestInit,
+  init?: RequestInit & { idempotencyKey?: string },
 ): Promise<T> {
+  const { idempotencyKey, ...requestInit } = init ?? {};
+  const headers: Record<string, string> = {};
+  if (requestInit.body) headers["Content-Type"] = "application/json";
+  if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
   const response = await fetch(`/api/v3/${path}`, {
-    ...init,
-    headers: init?.body ? { "Content-Type": "application/json" } : undefined,
+    ...requestInit,
+    headers,
     cache: "no-store",
   });
   const data: unknown = await response.json().catch(() => null);
@@ -90,6 +106,11 @@ export function formatTimestamp(value?: number | null): string {
   });
 }
 
-export function sessionIsFinal(status?: string): boolean {
-  return status === "STOPPED" || status === "FAILED";
-}
+export {
+  canSpeak,
+  failureText,
+  sessionIsFinal,
+  sessionMatchesAgent,
+  SPEAK_MAX_BYTES,
+  utf8ByteLength,
+} from "./session-state.mjs";

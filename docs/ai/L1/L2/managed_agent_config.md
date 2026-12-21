@@ -44,7 +44,7 @@ For a BYOK provider, document the new env var in `server/.env.example`.
 - `audio_scenario` — `"chorus"` for the web client's low-latency profile. In v3 this is a session argument, not a `parameters` entry.
 - `agent_uid` — the UID the agent occupies in the channel; must match the value the browser expects.
 
-Do not pass `expires_in` (the ephemeral path rejects it) or add `advanced_features` / `parameters` (`enable_rtm`, `enable_tools`, `data_channel`, `enable_error_message`, `enable_metrics`), which v3 rejects. RTM is the only data channel in v3 and is always on (server-selected); transcripts and agent state arrive over RTM. Agent metrics and error events are not delivered in this preview. There is no field for an output audio codec.
+Do not pass `expires_in` (the ephemeral path rejects it) or add `advanced_features` / `parameters` (`enable_rtm`, `enable_tools`, `data_channel`, `enable_error_message`, `enable_metrics`), which v3 rejects. RTM is the only data channel in v3 and is always on (server-selected); transcripts and agent state arrive over RTM. Agent metrics and error events are not delivered on v3 sessions. There is no field for an output audio codec.
 
 ## Async Lifetime
 
@@ -72,7 +72,7 @@ The client stores `agent_id` in `agoraData` and later passes it to `/api/stopAge
 
 `agent_id` is the v3 session ID returned by `session.start()`; the field name is unchanged for wire compatibility.
 
-Stop is idempotent: `Agent.stop` tries `session.stop()` on the in-memory session first, and falls back to `self.client.sessions.stop(agent_session_id=agent_id)` if the session is not in memory or the in-memory stop fails. A 404, or a 409 with reason `TaskNotRunning` or `TaskConflict`, is treated as already stopped; other errors propagate. Interrupt, speak, and think are not available on these sessions.
+Stop is idempotent: `Agent.stop` calls `session.stop()`, or `client.stop_agent(agent_id)` for a session this process did not start. The SDK treats a session that has ended or is stopping as success. Any other error is logged and returned, and the session is kept so the caller can retry. The quickstart exposes no routes for the SDK session's `say()`, `inject()`, and `interrupt()`.
 
 ## Verification
 
@@ -94,8 +94,8 @@ bun run verify:web:api
 | `400` from `/startAgent` on a valid request            | `Agent.start` raised `ValueError` — usually missing UID fields.         |
 | Agent joins but never speaks                           | TTS BYOK key missing or wrong `voice_id`.                                |
 | Agent state stuck in `IDLE`                            | RTM not logged in or not subscribed yet (RTM is always on in v3; there is no `enable_rtm` switch). |
-| Transcript fragments arrive but no metrics             | Expected: agent metrics and error events are not delivered on v3 preview sessions. |
-| `/startAgent` returns `500` with a validation error from Agora | A rejected legacy field (`advanced_features`, `parameters`, `expires_in`) was added back, or the client is not using `Area.US`. |
+| Transcript fragments arrive but no metrics             | Expected: agent metrics and error events are not delivered on v3 sessions. |
+| `/startAgent` returns `500` with a validation error from Agora | A rejected legacy field (`advanced_features`, `parameters`, `expires_in`) was added back. |
 | Import error on `from agora_agent.agentkit import ...` | SDK version mismatch; `pip install -r server/requirements.txt`.          |
 
 ## See Also

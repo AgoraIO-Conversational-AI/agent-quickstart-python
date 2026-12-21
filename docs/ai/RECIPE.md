@@ -41,7 +41,7 @@ This base recipe defines the reusable surface for a Python-backed Agora Conversa
 This base recipe provides a copyable split-process starter with:
 
 - Python FastAPI token generation and managed agent lifecycle.
-- Next.js browser UI with RTC audio, RTM events, transcript, metrics, and connection status. (On v3 preview sessions, agent metrics and error events are not delivered, so the metrics UI stays empty.)
+- Next.js browser UI with RTC audio, RTM events, transcript, metrics, and connection status. (On v3 sessions, agent metrics and error events are not delivered, so the metrics UI stays empty.)
 - Rewrite-only `/api/*` browser facade that hides backend placement.
 - Managed default STT, LLM, and TTS provider configuration.
 - Contract and local smoke verification that do not require live Agora calls.

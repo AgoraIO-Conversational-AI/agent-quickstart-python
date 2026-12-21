@@ -7,8 +7,7 @@ import logging
 import os
 from typing import Any, Dict
 
-from agora_agent import Area, AsyncAgora
-from agora_agent.core.api_error import ApiError
+from agora_agent import AsyncAgora
 from agora_agent.agentkit import Agent as AgoraAgent
 from agora_agent.agentkit.vendors import DeepgramSTT, MiniMaxTTS, OpenAI
 
@@ -22,6 +21,10 @@ If you do not know a specific fact about Agora, say so plainly and suggest check
 """
 
 DEFAULT_GREETING = "Hi there! I'm Ada, your virtual assistant from Agora. How can I help?"
+
+# Limits of the v3 API for RTC sessions.
+MAX_CHANNEL_NAME_BYTES = 64
+MAX_RTC_UID = 2147483647
 
 
 class Agent:
@@ -40,7 +43,6 @@ class Agent:
             raise ValueError("AGORA_APP_ID and AGORA_APP_CERTIFICATE are required")
 
         self.client = AsyncAgora(
-            area=Area.US,
             app_id=self.app_id,
             app_certificate=self.app_certificate,
         )
@@ -56,10 +58,10 @@ class Agent:
             max_history=15,
             max_tokens=1024,
             temperature=0.7,
-            top_p=0.95,
+            top_p=0.9,
         )
         stt = DeepgramSTT(model="nova-3", language="en")
-        tts = MiniMaxTTS(model="speech_2_6_turbo", voice_id="English_captivating_female1")
+        tts = MiniMaxTTS(model="speech-2.6-turbo", voice_id="English_captivating_female1")
 
         return AgoraAgent(
             client=self.client,
@@ -85,10 +87,14 @@ class Agent:
         """Start agent with the same default vendor chain as the Next.js quickstart."""
         if not channel_name or not str(channel_name).strip():
             raise ValueError("channel_name is required and cannot be empty")
+        if len(str(channel_name).encode("utf-8")) > MAX_CHANNEL_NAME_BYTES:
+            raise ValueError(f"channel_name must be at most {MAX_CHANNEL_NAME_BYTES} bytes")
         if agent_uid <= 0:
             raise ValueError("agent_uid is required and cannot be empty")
         if user_uid <= 0:
             raise ValueError("user_uid is required and cannot be empty")
+        if agent_uid > MAX_RTC_UID or user_uid > MAX_RTC_UID:
+            raise ValueError(f"agent_uid and user_uid must be at most {MAX_RTC_UID}")
 
         session = self.configuration().create_async_session(
             channel=channel_name,
@@ -136,40 +142,26 @@ class Agent:
         }
 
     async def stop(self, agent_id: str) -> None:
-        """Stop a running session. Falls back to the stateless session API."""
+        """Stop a session. Succeeds if it has already ended or is already stopping."""
         if not agent_id or not str(agent_id).strip():
             raise ValueError("agent_id is required and cannot be empty")
 
         session = self._sessions.pop(agent_id, None)
-        if session:
-            try:
-                await session.stop()
-                logger.info("Stopped Agora agent from active session agent_id=%s", agent_id)
-                return
-            except Exception:
-                # Fall back to the stateless session API if the in-memory session is stale.
-                logger.warning(
-                    "Failed to stop Agora agent from active session; falling back to the session API agent_id=%s",
-                    agent_id,
-                    exc_info=True,
-                )
-
-        logger.info("Stopping Agora agent through the session API agent_id=%s", agent_id)
         try:
-            await self.client.sessions.stop(agent_session_id=agent_id)
-        except ApiError as error:
-            if _already_stopped(error):
-                logger.info("Agora agent already stopped agent_id=%s", agent_id)
-                return
+            if session:
+                await session.stop()
+            else:
+                # Not started by this process, for example after a restart.
+                await self.client.stop_agent(agent_id)
+        except Exception:
+            # The agent may still be running. Keep the session so the caller can retry.
+            if session:
+                self._sessions[agent_id] = session
+            logger.exception("Failed to stop Agora agent agent_id=%s", agent_id)
             raise
 
+        logger.info("Stopped Agora agent agent_id=%s", agent_id)
 
-def _already_stopped(error: ApiError) -> bool:
-    """404 TaskNotFound, or 409 TaskNotRunning / TaskConflict, means the session is gone or stopping."""
-    if error.status_code == 404:
-        return True
-    reason = error.body.get("reason") if isinstance(error.body, dict) else None
-    return error.status_code == 409 and reason in ("TaskNotRunning", "TaskConflict")
 
 # Optional alternative in a separate async provisioning script, outside start():
 # from agora_agent import AsyncSavedAgent

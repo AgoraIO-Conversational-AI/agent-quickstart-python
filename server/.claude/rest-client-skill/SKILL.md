@@ -5,7 +5,7 @@ description: "Use Agora REST Client SDK to start/stop conversational AI agents w
 
 # Agora REST Client Integration
 
-> **Not used by this quickstart.** This skill documents the separate `agora-rest-client-python` SDK (`AgentClient.start_agent` / `stop_agent`, API key + secret auth). The backend in `server/src/` uses `agora-agents` instead: v3 ephemeral sessions via `create_async_ephemeral_session` (US-only preview), stop via the in-memory session or `client.v3.sessions.stop(agent_session_id=...)`, and RTC + RTM client tokens via `generate_client_token`. See `docs/ai/L1/L2/managed_agent_config.md` for the current code path.
+> **Not used by this quickstart.** This skill documents the separate `agora-rest-client-python` SDK (`AgentClient.start_agent` / `stop_agent`, API key + secret auth). The backend in `server/src/` uses `agora-agents` instead: v3 ephemeral sessions via `create_async_session`, stop via `session.stop()` or `client.stop_agent(agent_id)`, and RTC + RTM client tokens via `generate_client_token`. See `docs/ai/L1/L2/managed_agent_config.md` for the current code path.
 
 Integration guide for `agora-rest-client-python` SDK to manage Conversational AI Agents.
 

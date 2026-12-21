@@ -1,5 +1,6 @@
 "use client";
 
+import { X } from "lucide-react";
 import Image from "next/image";
 import type { ReactNode } from "react";
 
@@ -51,6 +52,7 @@ export function QuickstartConversationLayout({
 						aria-label="End conversation with AI agent"
 						title="End conversation"
 					>
+						<X aria-hidden="true" />
 						End Conversation
 					</Button>
 				</div>

@@ -3,6 +3,8 @@ import base64
 import struct
 import zlib
 
+import pytest
+
 
 def _token_services(token):
     """Map AccessToken2 service type -> account (RTC = 1, RTM = 2, ConvoAI = 9)."""
@@ -130,3 +132,35 @@ def test_misconfigured_agent_returns_500(client, server_module):
         == 500
     )
     assert client.post("/stopAgent", json={"agentId": "x"}).status_code == 500
+
+
+def test_get_config_rejects_uid_beyond_limit(client):
+    response = client.get("/get_config", params={"uid": 2147483648})
+    assert response.status_code == 400
+    assert "2147483647" in response.json()["detail"]
+
+
+def test_get_config_rejects_channel_beyond_64_bytes(client):
+    assert client.get("/get_config", params={"channel": "c" * 65}).status_code == 400
+    assert client.get("/get_config", params={"channel": "c" * 64}).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "uids",
+    [
+        {"rtcUid": 2147483648, "userUid": 2},
+        {"rtcUid": 1, "userUid": 2147483648},
+        {"rtcUid": "2147483648", "userUid": 2},
+        {"rtcUid": 1, "userUid": "99999999999999999999"},
+    ],
+)
+def test_start_agent_rejects_uids_beyond_limit(client, server_module, uids):
+    # The real service checks the limits before it contacts the API.
+    server_module.agent = server_module.Agent()
+    response = client.post("/startAgent", json={"channelName": "room", **uids})
+    assert response.status_code == 400, response.text
+
+
+def test_get_config_rejects_uid_beyond_64_bits(client):
+    response = client.get("/get_config", params={"uid": "99999999999999999999"})
+    assert response.status_code == 400

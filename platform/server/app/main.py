@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -37,6 +38,9 @@ from .v3 import dispatch, error_response, get_v3_client
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("agora-studio-demo")
 app = FastAPI(title="Agora Studio API demo", version="0.1.0")
+
+# A test call needs a full phone number. Only campaign contacts may be SIP usernames.
+E164_PATTERN = re.compile(r"\+[1-9][0-9]{1,14}")
 
 
 def json_response(content: Any, status: int = 200) -> JSONResponse:
@@ -304,7 +308,7 @@ async def _v3_route(
     resource: str,
     item_id: str | None = None,
     action: str | None = None,
-) -> JSONResponse:
+) -> Response:
     if not get_session_user(request):
         return json_response({"error": "Not authenticated."}, 401)
     try:
@@ -321,8 +325,11 @@ async def _v3_route(
             action,
             request.query_params,
             body,
+            request.headers.get("idempotency-key", "").strip() or None,
         )
-        return json_response(result)
+        if result.status_code == 204:
+            return Response(status_code=204)
+        return json_response(result.data, result.status_code)
     except Exception as exc:  # noqa: BLE001 - mapped to the shared error contract
         return error_response(exc)
 
@@ -331,19 +338,19 @@ V3_METHODS = ["GET", "POST", "PATCH", "DELETE", "PUT"]
 
 
 @app.api_route("/api/v3/{resource}", methods=V3_METHODS)
-async def v3_collection(request: Request, resource: str) -> JSONResponse:
+async def v3_collection(request: Request, resource: str) -> Response:
     return await _v3_route(request, resource)
 
 
 @app.api_route("/api/v3/{resource}/{item_id}", methods=V3_METHODS)
-async def v3_item(request: Request, resource: str, item_id: str) -> JSONResponse:
+async def v3_item(request: Request, resource: str, item_id: str) -> Response:
     return await _v3_route(request, resource, item_id)
 
 
 @app.api_route("/api/v3/{resource}/{item_id}/{action}", methods=V3_METHODS)
 async def v3_action(
     request: Request, resource: str, item_id: str, action: str
-) -> JSONResponse:
+) -> Response:
     return await _v3_route(request, resource, item_id, action)
 
 
@@ -364,7 +371,7 @@ async def place_call(request: Request) -> JSONResponse:
         return value.strip() if isinstance(value, str) else ""
 
     phone, agent_id, number_id = text("to"), text("agentId"), text("phoneNumberId")
-    if not phone.startswith("+") or not agent_id or not number_id:
+    if not E164_PATTERN.fullmatch(phone) or not agent_id or not number_id:
         return json_response(
             {
                 "error": (
@@ -384,7 +391,15 @@ async def place_call(request: Request) -> JSONResponse:
         client = get_v3_client(selected_project_app_id(request))
         session = await client.sessions.start(
             agent_id=agent_id,
-            transport={"type": "telephony", "from": number_id, "to": phone},
+            transport={
+                "type": "telephony",
+                "from": number_id,
+                "to": phone,
+                # The agent hangs up when the caller says goodbye, unless turned off.
+                "call_policy": {
+                    "end_call": {"on_user_request": body.get("hangUpOnGoodbye") is not False}
+                },
+            },
             lifecycle={"idle_timeout_ms": 120_000, "max_duration_ms": 300_000},
             labels={"source": "quickstart", "agent_id": agent_id},
         )
@@ -403,7 +418,7 @@ async def place_call(request: Request) -> JSONResponse:
         {
             "ok": True,
             "agentSessionId": session.get("agent_session_id"),
-            "status": session.get("status") or "STARTING",
+            "status": session.get("status") or "starting",
         }
     )
 

@@ -35,17 +35,19 @@ def test_start_ephemeral_rtc_session(fake_env, monkeypatch):
     requests = []
 
     async def send(self, request, **kwargs):
-        path = request.url.path.split("/" + fake_env["AGORA_APP_ID"])[-1]
-        requests.append((request.method, path, json.loads(request.content or "{}")))
+        requests.append((request.method, str(request.url), json.loads(request.content or "{}")))
         return httpx.Response(200, json={
-            "agent_session_id": "session-id", "create_ts": 1, "status": "RUNNING"
+            "agent_session_id": "session-id", "create_ts": 1, "status": "running"
         }, request=request)
 
     monkeypatch.setattr(httpx.AsyncClient, "send", send)
     result = asyncio.run(agent.Agent().start("ch", 111, 222))
     assert result == {"agent_id": "session-id", "channel_name": "ch", "status": "started"}
-    (method, path, body), = requests
-    assert (method, path) == ("POST", "/sessions/ephemeral")
+    (method, url, body), = requests
+    assert (method, url) == (
+        "POST",
+        f"https://agents.api.agora.io/v1/projects/{fake_env['AGORA_APP_ID']}/sessions/ephemeral",
+    )
     assert "agent_id" not in body
     config = body["agent"]
     assert {"advanced_features", "parameters"}.isdisjoint(config)
@@ -54,6 +56,8 @@ def test_start_ephemeral_rtc_session(fake_env, monkeypatch):
     pipeline = config["pipeline"]
     assert pipeline["llm"]["model"] == "gpt-4o-mini"
     assert pipeline["llm"]["vendor"] == "openai"
+    assert pipeline["llm"]["params"]["top_p"] == 0.9
+    assert pipeline["tts"]["params"]["model"] == "speech-2.6-turbo"
     assert pipeline["turn_detection"]["end_of_speech"]["type"] == "vad"
     for stage in ("asr", "llm", "tts"):
         assert pipeline[stage]["credential"] == {"mode": "managed"}
@@ -76,68 +80,102 @@ def test_start_validates_arguments(fake_env, monkeypatch):
         asyncio.run(instance.start(channel_name="c", agent_uid=0, user_uid=2))
 
 
-def test_stop_uses_active_session_then_falls_back(fake_env, monkeypatch):
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"channel_name": "c" * 65, "agent_uid": 1, "user_uid": 2},
+        {"channel_name": "\u00e9" * 33, "agent_uid": 1, "user_uid": 2},  # 66 UTF-8 bytes
+        {"channel_name": "c", "agent_uid": 2147483648, "user_uid": 2},
+        {"channel_name": "c", "agent_uid": 1, "user_uid": 2147483648},
+    ],
+)
+def test_start_rejects_values_beyond_rtc_limits(fake_env, monkeypatch, kwargs):
     agent = _fresh_agent_module()
-
-    class FakeSession:
-        def __init__(self):
-            self.stopped = False
-
-        async def start(self):
-            return "session-xyz"
-
-        async def stop(self):
-            self.stopped = True
-
-    session = FakeSession()
     from agora_agent.agentkit import Agent as AgoraAgent
 
-    monkeypatch.setattr(AgoraAgent, "create_async_session", lambda self, **k: session)
-    instance = agent.Agent()
+    created = []
+    monkeypatch.setattr(AgoraAgent, "create_async_session", lambda self, **k: created.append(k))
+    with pytest.raises(ValueError):
+        asyncio.run(agent.Agent().start(**kwargs))
+    assert created == []
 
-    fallback_calls = []
 
-    async def fake_session_stop(*, agent_session_id):
-        fallback_calls.append(agent_session_id)
-        return {}
+def test_start_accepts_rtc_limits(fake_env, monkeypatch):
+    agent = _fresh_agent_module()
+    from agora_agent.agentkit import Agent as AgoraAgent
 
-    monkeypatch.setattr(instance.client.sessions, "stop", fake_session_stop)
+    class FakeSession:
+        async def start(self):
+            return "session-max"
 
-    asyncio.run(instance.start(channel_name="ch", agent_uid=111, user_uid=222))
-    asyncio.run(instance.stop("session-xyz"))
-    assert session.stopped is True
-    assert fallback_calls == []
+    monkeypatch.setattr(AgoraAgent, "create_async_session", lambda self, **k: FakeSession())
+    result = asyncio.run(
+        agent.Agent().start(channel_name="c" * 64, agent_uid=2147483647, user_uid=2147483647)
+    )
+    assert result["agent_id"] == "session-max"
+
+
+def _mock_api(monkeypatch, stop_response):
+    """Answer the SDK's HTTP requests; ``stop_response`` is (status_code, body) and can be replaced."""
+    import httpx
+
+    api = {"requests": [], "stop": stop_response}
+
+    async def send(self, request, **kwargs):
+        api["requests"].append(f"{request.method} {request.url}")
+        if request.url.path.endswith(":stop"):
+            status_code, body = api["stop"]
+        else:
+            status_code, body = 201, {"agent_session_id": "session-id", "create_ts": 1, "status": "starting"}
+        return httpx.Response(status_code, json=body, request=request)
+
+    monkeypatch.setattr(httpx.AsyncClient, "send", send)
+    return api
+
+
+STOP_URL = "POST https://agents.api.agora.io/v1/projects/0123456789abcdef0123456789abcdef/sessions/{}:stop"
+STOPPING = (200, {"agent_session_id": "session-id", "status": "stopping"})
+
+
+def test_stop_uses_session_or_agent_id(fake_env, monkeypatch):
+    api = _mock_api(monkeypatch, STOPPING)
+    instance = _fresh_agent_module().Agent()
+
+    asyncio.run(instance.start("ch", 111, 222))
+    asyncio.run(instance.stop("session-id"))
+    assert api["requests"][1:] == [STOP_URL.format("session-id")]
 
     asyncio.run(instance.stop("unknown-id"))
-    assert fallback_calls == ["unknown-id"]
+    assert api["requests"][2:] == [STOP_URL.format("unknown-id")]
 
 
+@pytest.mark.parametrize("active", [True, False])
 @pytest.mark.parametrize(
-    "status_code, body",
-    [(404, {"reason": "TaskNotFound"}), (409, {"reason": "TaskNotRunning"}), (409, {"reason": "TaskConflict"})],
+    "status_code, reason",
+    [(404, "TaskNotFound"), (409, "TaskNotRunning"), (409, "TaskConflict")],
 )
-def test_stop_treats_finished_session_as_success(fake_env, monkeypatch, status_code, body):
-    agent = _fresh_agent_module()
+def test_stop_treats_finished_session_as_success(fake_env, monkeypatch, status_code, reason, active):
+    api = _mock_api(monkeypatch, (status_code, {"reason": reason}))
+    instance = _fresh_agent_module().Agent()
+    if active:
+        asyncio.run(instance.start("ch", 111, 222))
+    asyncio.run(instance.stop("session-id"))
+    assert api["requests"][-1] == STOP_URL.format("session-id")
+
+
+@pytest.mark.parametrize("active", [True, False])
+def test_failed_stop_is_raised_and_can_be_retried(fake_env, monkeypatch, active):
     from agora_agent.core.api_error import ApiError
 
-    instance = agent.Agent()
-
-    async def fake_session_stop(*, agent_session_id):
-        raise ApiError(status_code=status_code, headers={}, body=body)
-
-    monkeypatch.setattr(instance.client.sessions, "stop", fake_session_stop)
-    asyncio.run(instance.stop("session-gone"))
-
-
-def test_stop_propagates_other_errors(fake_env, monkeypatch):
-    agent = _fresh_agent_module()
-    from agora_agent.core.api_error import ApiError
-
-    instance = agent.Agent()
-
-    async def fake_session_stop(*, agent_session_id):
-        raise ApiError(status_code=500, headers={}, body={"reason": "InternalError"})
-
-    monkeypatch.setattr(instance.client.sessions, "stop", fake_session_stop)
+    api = _mock_api(monkeypatch, (500, {"reason": "InternalError"}))
+    instance = _fresh_agent_module().Agent()
+    if active:
+        asyncio.run(instance.start("ch", 111, 222))
+    before = len(api["requests"])
     with pytest.raises(ApiError):
-        asyncio.run(instance.stop("session-x"))
+        asyncio.run(instance.stop("session-id"))
+    assert api["requests"][before:] == [STOP_URL.format("session-id")]  # one attempt, no other endpoint
+
+    api["stop"] = STOPPING
+    asyncio.run(instance.stop("session-id"))
+    assert len(api["requests"]) == before + 2

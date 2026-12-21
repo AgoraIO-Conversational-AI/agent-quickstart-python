@@ -6,8 +6,9 @@ import logging
 from functools import lru_cache
 from typing import Any, Callable, Mapping
 
-from agora_agent import AsyncAgora, Area
+from agora_agent import AsyncAgora
 from agora_agent.v3 import (
+    RawResponse,
     V3ApiError,
     V3ConfigurationError,
     V3ConnectionError,
@@ -29,9 +30,16 @@ RESOURCES = {
     "campaigns": "campaign_id",
     "sessions": "agent_session_id",
 }
-ACTIONS = {"campaigns": {"pause", "resume", "cancel"}, "sessions": {"stop"}}
+ACTIONS = {
+    "campaigns": {"pause", "resume", "cancel"},
+    "sessions": {"stop", "speak", "interrupt", "inject"},
+}
+# Speak and inject take a JSON body, which the SDK checks before any request.
+ACTIONS_WITH_BODY = {"speak", "inject"}
 # PATCH needs If-Match; the demo reads the current ETag first (last write wins).
 CONDITIONAL_PATCH = {"agents", "numbers", "campaigns"}
+# Creates that accept an optional Idempotency-Key header.
+IDEMPOTENT_CREATE = {"secrets", "campaigns"}
 LIST_QUERY = {
     "agents": {"limit", "cursor", "order"},
     "secrets": {"limit", "cursor", "order"},
@@ -66,7 +74,6 @@ class UnsupportedResource(RouteError):
 def get_v3_client(app_id: str) -> AsyncAgora:
     settings = get_settings()
     return AsyncAgora(
-        area=Area.US,
         app_id=app_id,
         customer_id=settings.require("AGORA_CUSTOMER_ID", settings.agora_customer_id),
         customer_secret=settings.require(
@@ -113,7 +120,7 @@ def _body_kwargs(method: Callable[..., Any], body: Any, id_key: str | None = Non
 
 
 async def _etag(api: Any, ident: dict[str, Any]) -> str:
-    etag = (await api.with_raw_response.get(**ident)).etag
+    etag = (await api.get(**ident)).etag
     if not etag:
         raise RouteError(502, "Agora did not return an ETag for this resource.")
     return etag
@@ -127,11 +134,13 @@ async def dispatch(
     action: str | None = None,
     query: Mapping[str, str] | None = None,
     body: Any = None,
-) -> Any:
-    """Map one `/api/v3/...` request onto the SDK and return the parsed body.
+    idempotency_key: str | None = None,
+) -> RawResponse[Any]:
+    """Map one `/api/v3/...` request onto the SDK and return its parsed body and status.
 
     `app_id` is resolved only after the route shape is validated, so 404/405
-    answers never depend on project configuration.
+    answers never depend on project configuration. `idempotency_key` applies only
+    to creating secrets and campaigns.
     """
     if resource not in RESOURCES or (action and action not in ACTIONS.get(resource, ())):
         raise UnsupportedResource()
@@ -145,15 +154,23 @@ async def dispatch(
         allowed = {"GET", "PATCH", "DELETE"}
     if method not in allowed:
         raise MethodNotAllowed()
-    api = getattr(get_v3_client(app_id()), resource)
+    api = getattr(get_v3_client(app_id()), resource).with_raw_response
     id_key = RESOURCES[resource]
 
     if action:
-        return await getattr(api, action)(**{id_key: item_id})
+        call = getattr(api, action)
+        if action in ACTIONS_WITH_BODY:
+            return await call(**{id_key: item_id}, **_body_kwargs(call, body, id_key))
+        if action == "interrupt" and body is not None:
+            raise RouteError(400, "Interrupt takes no request body.")
+        return await call(**{id_key: item_id})
     if item_id is None:
         if method == "GET":
             return await api.list(**_list_kwargs(resource, query or {}))
-        return await api.create(**_body_kwargs(api.create, body))
+        kwargs = _body_kwargs(api.create, body)
+        if idempotency_key and resource in IDEMPOTENT_CREATE:
+            kwargs = {**kwargs, "idempotency_key": idempotency_key}
+        return await api.create(**kwargs)
 
     ident = {id_key: item_id}
     if method == "GET":

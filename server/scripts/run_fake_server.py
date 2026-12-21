@@ -27,6 +27,9 @@ class FakeAgent:
 
 
 def main():
+    # Read PORT first: importing server loads server/.env, which overrides it.
+    port = int(os.getenv("PORT", "8000"))
+
     server_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     src_root = os.path.join(server_root, "src")
     if src_root not in sys.path:
@@ -36,7 +39,6 @@ def main():
 
     server_module.agent = FakeAgent()
 
-    port = int(os.getenv("PORT", "8000"))
     uvicorn.run(server_module.app, host="127.0.0.1", port=port)
 
 

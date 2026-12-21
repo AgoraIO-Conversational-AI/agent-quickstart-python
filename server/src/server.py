@@ -22,7 +22,7 @@ from fastapi import APIRouter, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from agora_agent import generate_client_token
-from agent import Agent
+from agent import MAX_CHANNEL_NAME_BYTES, MAX_RTC_UID, Agent
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -103,6 +103,14 @@ async def get_config(
         raise HTTPException(
             status_code=500,
             detail="Service not properly configured. Please check environment variables.",
+        )
+
+    if uid is not None and uid > MAX_RTC_UID:
+        raise HTTPException(status_code=400, detail=f"uid must be at most {MAX_RTC_UID}")
+    if channel is not None and len(channel.encode("utf-8")) > MAX_CHANNEL_NAME_BYTES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"channel must be at most {MAX_CHANNEL_NAME_BYTES} bytes",
         )
 
     try:
