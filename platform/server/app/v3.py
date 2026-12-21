@@ -29,7 +29,12 @@ RESOURCES = {
     "campaigns": "campaign_id",
     "sessions": "agent_session_id",
 }
-ACTIONS = {"campaigns": {"pause", "resume", "cancel"}, "sessions": {"stop"}}
+ACTIONS = {
+    "campaigns": {"pause", "resume", "cancel"},
+    "sessions": {"stop", "speak", "interrupt", "inject"},
+}
+# Speak and inject take a JSON body, which the SDK checks before any request.
+ACTIONS_WITH_BODY = {"speak", "inject"}
 # PATCH needs If-Match; the demo reads the current ETag first (last write wins).
 CONDITIONAL_PATCH = {"agents", "numbers", "campaigns"}
 LIST_QUERY = {
@@ -148,7 +153,12 @@ async def dispatch(
     id_key = RESOURCES[resource]
 
     if action:
-        return await getattr(api, action)(**{id_key: item_id})
+        call = getattr(api, action)
+        if action in ACTIONS_WITH_BODY:
+            return await call(**{id_key: item_id}, **_body_kwargs(call, body, id_key))
+        if action == "interrupt" and body is not None:
+            raise RouteError(400, "Interrupt takes no request body.")
+        return await call(**{id_key: item_id})
     if item_id is None:
         if method == "GET":
             return await api.list(**_list_kwargs(resource, query or {}))

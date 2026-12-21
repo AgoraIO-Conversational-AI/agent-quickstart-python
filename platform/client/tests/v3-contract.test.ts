@@ -9,6 +9,8 @@ import {
   diffAgentPatch,
   llmVendorFromSaved,
   mergePatch,
+  SPEAK_MAX_BYTES,
+  utf8ByteLength,
 } from "../src/lib/v3-contract";
 
 describe("provider credentials", () => {
@@ -299,5 +301,13 @@ describe("campaign contacts", () => {
     expect(() => campaignContactsFromText("phone_number\nnot valid")).toThrow(
       "CSV row 2 has an invalid phone number or SIP username.",
     );
+  });
+});
+
+describe("Speak text limit", () => {
+  test("counts UTF-8 bytes", () => {
+    expect(utf8ByteLength("a".repeat(512))).toBe(SPEAK_MAX_BYTES);
+    expect(utf8ByteLength("é".repeat(257))).toBe(514);
+    expect(utf8ByteLength("👋")).toBe(4);
   });
 });

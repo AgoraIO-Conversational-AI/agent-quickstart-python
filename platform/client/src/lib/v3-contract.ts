@@ -337,3 +337,10 @@ export function campaignContactsFromText(value: string): CampaignContact[] {
       : { phone };
   });
 }
+
+// The Speak limit is counted in UTF-8 bytes, not characters.
+export const SPEAK_MAX_BYTES = 512;
+
+export function utf8ByteLength(value: string): number {
+  return new TextEncoder().encode(value).length;
+}

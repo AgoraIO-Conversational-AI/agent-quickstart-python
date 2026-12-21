@@ -456,3 +456,47 @@ def test_v3_campaign_accepts_number_list_and_sip_usernames(upstream) -> None:
     response = client.post("/api/v3/campaigns", json=body)
     assert response.status_code == 200, response.text
     assert json.loads(calls[0].content) == body
+
+
+def test_v3_session_speak_inject_interrupt(upstream) -> None:
+    calls, responses = upstream
+    receipt = {"agent_session_id": "s1", "channel": "ch", "start_ts": 1}
+    bodies = {
+        "speak": {"text": "Hello there", "if_busy": "queue"},
+        "inject": {"messages": [{"role": "user", "content": "Ask about billing."}]},
+        "interrupt": None,
+    }
+    for action, body in bodies.items():
+        responses[("POST", f"{PROJECT}/sessions/s1:{action}")] = httpx.Response(200, json=receipt)
+        response = client.post(
+            f"/api/v3/sessions/s1/{action}", **({"json": body} if body else {})
+        )
+        assert response.status_code == 200, response.text
+        assert response.json() == receipt
+        assert calls[-1].url.path == f"{PROJECT}/sessions/s1:{action}"
+        assert (json.loads(calls[-1].content) if calls[-1].content else None) == body
+
+
+@pytest.mark.parametrize(
+    ("action", "body"),
+    [
+        ("speak", {}),
+        ("speak", {"text": "   "}),
+        ("speak", {"text": "\u00e9" * 257}),  # 514 UTF-8 bytes
+        ("speak", {"text": "hi", "if_busy": "merge"}),
+        ("speak", {"text": "hi", "agent_session_id": "other"}),
+        ("inject", {"messages": [{"role": "assistant", "content": "hi"}]}),
+        ("interrupt", {"text": "no body allowed"}),
+        ("interrupt", {}),
+    ],
+)
+def test_v3_session_actions_reject_bad_bodies_locally(upstream, action, body) -> None:
+    calls, _ = upstream
+    response = client.post(f"/api/v3/sessions/s1/{action}", json=body)
+    assert response.status_code == 400
+    assert calls == []
+
+
+def test_v3_session_actions_are_post_only(upstream) -> None:
+    assert client.get("/api/v3/sessions/s1/speak").status_code == 405
+    assert client.post("/api/v3/campaigns/c1/speak").status_code == 404

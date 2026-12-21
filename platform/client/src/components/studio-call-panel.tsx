@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
-import { Loader2, PhoneCall, Sparkles, X } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
+import { Hand, Loader2, Megaphone, PhoneCall, Sparkles, X } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   Card,
   CardContent,
@@ -17,6 +18,15 @@ import {
   type SessionAnalysis,
   type SessionDetail,
 } from "@/components/v3-api";
+import { SPEAK_MAX_BYTES, utf8ByteLength } from "@/lib/v3-contract";
+
+type SessionAction = "speak" | "interrupt" | "stop";
+
+const ACTION_TEXT: Record<SessionAction, { done: string; failed: string }> = {
+  speak: { done: "Line sent to the agent.", failed: "Could not send the line." },
+  interrupt: { done: "Agent interrupted.", failed: "Could not interrupt the agent." },
+  stop: { done: "Ending session...", failed: "Could not end the session." },
+};
 
 export function SessionAnalysisView({
   analysis,
@@ -74,7 +84,8 @@ export function StudioCallPanel({
 }) {
   const [detail, setDetail] = useState<SessionDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [ending, setEnding] = useState(false);
+  const [speakText, setSpeakText] = useState("");
+  const [action, setAction] = useState<SessionAction | null>(null);
   const [endRequested, setEndRequested] = useState(false);
   const [notice, setNotice] = useState<{ kind: "success" | "error"; text: string } | null>(null);
 
@@ -117,23 +128,35 @@ export function StudioCallPanel({
   const final = sessionIsFinal(detail?.status);
   const status = (detail?.status || "starting").toLowerCase();
   const canEnd = Boolean(detail) && !final && status !== "stopping" && !endRequested;
+  const speakBytes = utf8ByteLength(speakText);
+  const canSpeak = action === null && speakText.trim() !== "" && speakBytes <= SPEAK_MAX_BYTES;
 
-  async function endSession() {
-    setEnding(true);
+  async function runAction(name: SessionAction, body?: Record<string, unknown>) {
+    setAction(name);
     setNotice(null);
     try {
-      await v3Fetch(`sessions/${encodeURIComponent(agentSessionId)}/stop`, { method: "POST" });
+      await v3Fetch(`sessions/${encodeURIComponent(agentSessionId)}/${name}`, {
+        method: "POST",
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+      if (name === "speak") setSpeakText("");
       // The status poll reports when the session has stopped.
-      setEndRequested(true);
-      setNotice({ kind: "success", text: "Ending session..." });
-    } catch (stopError) {
+      if (name === "stop") setEndRequested(true);
+      setNotice({ kind: "success", text: ACTION_TEXT[name].done });
+    } catch (actionError) {
       setNotice({
         kind: "error",
-        text: stopError instanceof Error ? stopError.message : "Could not end the session.",
+        text: actionError instanceof Error ? actionError.message : ACTION_TEXT[name].failed,
       });
     } finally {
-      setEnding(false);
+      setAction(null);
     }
+  }
+
+  function submitSpeak(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canSpeak) return;
+    void runAction("speak", { text: speakText, if_busy: "queue" });
   }
 
   return (
@@ -155,10 +178,10 @@ export function StudioCallPanel({
                 size="sm"
                 variant="destructive"
                 aria-label="End session"
-                disabled={ending}
-                onClick={() => void endSession()}
+                disabled={action !== null}
+                onClick={() => void runAction("stop")}
               >
-                {ending ? <Loader2 className="animate-spin" /> : <X />} End session
+                {action === "stop" ? <Loader2 className="animate-spin" /> : <X />} End session
               </Button>
             )}
             <Badge variant={final ? "muted" : "success"} className="capitalize">
@@ -188,6 +211,38 @@ export function StudioCallPanel({
           >
             {notice.text}
           </p>
+        )}
+        {status === "running" && !endRequested && (
+          <form className="space-y-2" onSubmit={submitSpeak}>
+            <p className="text-sm font-medium">Live controls</p>
+            <div className="flex flex-wrap gap-2">
+              <Input
+                className="min-w-0 flex-1"
+                value={speakText}
+                onChange={(event) => setSpeakText(event.target.value)}
+                placeholder="Text for the agent to say"
+                aria-label="Text for the agent to say"
+                aria-invalid={speakBytes > SPEAK_MAX_BYTES}
+              />
+              <Button type="submit" size="sm" disabled={!canSpeak}>
+                {action === "speak" ? <Loader2 className="animate-spin" /> : <Megaphone />} Speak
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={action !== null}
+                onClick={() => void runAction("interrupt")}
+              >
+                {action === "interrupt" ? <Loader2 className="animate-spin" /> : <Hand />} Interrupt
+              </Button>
+            </div>
+            <p className="text-muted-foreground text-xs">
+              {speakBytes}/{SPEAK_MAX_BYTES} bytes. Speak works with cascaded agents only, and
+              waits for the agent to finish talking. Interrupt stops the current reply without
+              ending the session.
+            </p>
+          </form>
         )}
         {!detail && !error ? (
           <div className="text-muted-foreground flex items-center gap-2 py-6 text-sm">

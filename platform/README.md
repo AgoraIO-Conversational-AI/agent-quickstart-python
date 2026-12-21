@@ -267,7 +267,8 @@ Production defaults to SSO. `AUTH_MODE=bypass` is ignored in production unless
    server-side.
 
 Resources: `agents`, `secrets` (id = set name), `numbers`, `campaigns`
-(actions `pause`, `resume`, `cancel`), and `sessions` (read-only plus `stop`).
+(actions `pause`, `resume`, `cancel`), and `sessions` (read-only plus `stop`,
+`speak`, `interrupt`, and `inject`).
 List routes pass through only `limit`, `cursor`, `order`, and for sessions
 `status`, `channel`, `started_after`, `started_before` (for campaigns `status`).
 
@@ -283,6 +284,13 @@ List routes pass through only `limit`, `cursor`, `order`, and for sessions
    `client.sessions.get` with the returned `agent_session_id`. A successful
    start confirms session creation. The recipient may still be ringing.
 
+The call panel can also steer a running session. **Speak** makes the agent say
+a line of up to 512 UTF-8 bytes once it has finished talking, and works with
+cascaded agents only. **Interrupt** stops the current reply without ending the
+session. **End session** stops the session. The `inject` route sends one user
+message to the agent. It has no button in the UI. `interrupt` takes no body,
+and the bodies of `speak` and `inject` are checked before Agora is called.
+
 ## Server routes
 
 | Method | Route | Purpose |
@@ -297,6 +305,7 @@ List routes pass through only `limit`, `cursor`, `order`, and for sessions
 | `GET`, `PATCH`, `DELETE` | `/api/v3/{resource}/{id}` | Retrieve, update, delete (`sessions`: retrieve only) |
 | `POST` | `/api/v3/campaigns/{id}/{pause,resume,cancel}` | Campaign actions |
 | `POST` | `/api/v3/sessions/{id}/stop` | Stop a running session |
+| `POST` | `/api/v3/sessions/{id}/{speak,interrupt,inject}` | Speak a line, stop the current reply, or send a user message |
 | `POST` | `/api/call` | Place a one-off outbound test call |
 
 The browser calls the local `/api/v3/sessions/{id}/stop` route. The SDK sends a bodyless `POST /sessions/{agent_session_id}:stop` to Agora. Use the runtime session ID. A `stopping` result is pending, so retrieve the session to confirm completion.
