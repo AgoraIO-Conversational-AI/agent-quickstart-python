@@ -400,6 +400,9 @@ def test_call_starts_telephony_session(upstream) -> None:
     "body",
     (
         {"to": "15555550123", "agentId": AGENT_ID, "phoneNumberId": NUMBER_ID},
+        {"to": "+05555550123", "agentId": AGENT_ID, "phoneNumberId": NUMBER_ID},
+        {"to": "+1555555012345678", "agentId": AGENT_ID, "phoneNumberId": NUMBER_ID},
+        {"to": "front-desk", "agentId": AGENT_ID, "phoneNumberId": NUMBER_ID},
         {"to": "+15555550123", "agentId": "", "phoneNumberId": NUMBER_ID},
         {"to": "+15555550123", "agentId": AGENT_ID, "phoneNumberId": 7},
     ),
@@ -438,3 +441,18 @@ def test_v3_agent_patch_accepts_editor_updates(upstream) -> None:
     response = client.patch(f"/api/v3/agents/{AGENT_ID}", json=patch)
     assert response.status_code == 200, response.text
     assert json.loads(calls[1].content) == patch
+
+
+def test_v3_campaign_accepts_number_list_and_sip_usernames(upstream) -> None:
+    calls, responses = upstream
+    responses[("POST", f"{PROJECT}/campaigns")] = httpx.Response(201, json={"campaign_id": "c1"})
+    body = {
+        "name": "Follow-up",
+        "agent_id": AGENT_ID,
+        "transport": {"type": "telephony", "from": [NUMBER_ID]},
+        "contacts": [{"phone": "+12025550123"}, {"phone": "front-desk"}],
+        "schedule": {"mode": "immediate"},
+    }
+    response = client.post("/api/v3/campaigns", json=body)
+    assert response.status_code == 200, response.text
+    assert json.loads(calls[0].content) == body

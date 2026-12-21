@@ -2,6 +2,11 @@
 
 export type ProviderKind = "asr" | "llm" | "tts";
 
+export type CampaignContact = {
+  phone: string;
+  values?: Record<string, string>;
+};
+
 // Names inside credential.fields for your own provider key. Vendors that are
 // not listed use api_key.
 const CREDENTIAL_FIELDS: Record<ProviderKind, Record<string, string>> = {
@@ -230,4 +235,105 @@ export function agentUpdatePatch(
     }
   }
   return patch;
+}
+
+function parseCsvRows(value: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = "";
+  let quoted = false;
+
+  for (let index = 0; index < value.length; index += 1) {
+    const character = value[index];
+    if (character === '"') {
+      if (quoted && value[index + 1] === '"') {
+        field += '"';
+        index += 1;
+      } else {
+        quoted = !quoted;
+      }
+    } else if (character === "," && !quoted) {
+      row.push(field.trim());
+      field = "";
+    } else if ((character === "\n" || character === "\r") && !quoted) {
+      if (character === "\r" && value[index + 1] === "\n") index += 1;
+      row.push(field.trim());
+      if (row.some(Boolean)) rows.push(row);
+      row = [];
+      field = "";
+    } else {
+      field += character;
+    }
+  }
+
+  row.push(field.trim());
+  if (row.some(Boolean)) rows.push(row);
+  return rows;
+}
+
+// A campaign contact is a +number or a SIP username, at most 30 characters.
+const CAMPAIGN_CONTACT_PATTERN = /^(?:\+[0-9]+|[A-Za-z0-9][A-Za-z0-9_.-]*)$/;
+const CAMPAIGN_CONTACT_MAX_LENGTH = 30;
+
+export function campaignContactPhone(value: string): string | null {
+  const trimmed = value.trim();
+  // Strip readable separators from +numbers only; SIP users are sent as typed.
+  const candidate = trimmed.startsWith("+")
+    ? trimmed.replace(/[\s().-]/g, "")
+    : trimmed;
+  return candidate.length <= CAMPAIGN_CONTACT_MAX_LENGTH &&
+    CAMPAIGN_CONTACT_PATTERN.test(candidate)
+    ? candidate
+    : null;
+}
+
+export function campaignContactsFromText(value: string): CampaignContact[] {
+  const rows = parseCsvRows(value);
+  if (rows.length === 0) return [];
+
+  const headers = rows[0].map((header) =>
+    header.replace(/^\uFEFF/, "").trim(),
+  );
+  const normalizedHeaders = headers.map((header) => header.toLowerCase());
+  const phoneIndex = normalizedHeaders.indexOf("phone_number");
+
+  if (phoneIndex >= 0) {
+    return rows.slice(1).map((values, index) => {
+      const phone = campaignContactPhone(values[phoneIndex] || "");
+      if (!phone) {
+        throw new Error(`CSV row ${index + 2} has an invalid phone number or SIP username.`);
+      }
+      // Extra columns become per-contact values for the agent's declared variables.
+      const contactValues = Object.fromEntries(
+        headers.flatMap((header, columnIndex) => {
+          const cell = values[columnIndex]?.trim();
+          return header && cell && columnIndex !== phoneIndex
+            ? [[normalizedHeaders[columnIndex], cell]]
+            : [];
+        }),
+      );
+      return Object.keys(contactValues).length > 0
+        ? { phone, values: contactValues }
+        : { phone };
+    });
+  }
+
+  return rows.map((values, index) => {
+    const first = values[0]?.trim() || "";
+    const second = values[1]?.trim() || "";
+    const firstPhone = campaignContactPhone(first);
+    const secondPhone = second ? campaignContactPhone(second) : null;
+    // Prefer a +number column ("name,number" or "number,note"); otherwise a
+    // "name,contact" row carries the SIP user second.
+    const fromSecond =
+      secondPhone !== null &&
+      (secondPhone.startsWith("+") || !firstPhone?.startsWith("+"));
+    const phone = fromSecond ? secondPhone : firstPhone;
+    if (!phone) {
+      throw new Error(`Recipient row ${index + 1} has an invalid phone number or SIP username.`);
+    }
+    return fromSecond && first
+      ? { phone, values: { contact_name: first } }
+      : { phone };
+  });
 }

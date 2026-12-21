@@ -37,9 +37,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { formatTimestamp, v3Fetch, v3ListAll } from "@/components/v3-api";
 import {
   agentUpdatePatch,
+  campaignContactsFromText,
   credentialFieldName,
   isRecord,
   llmVendorFromSaved,
+  type CampaignContact,
   type ProviderKind,
 } from "@/lib/v3-contract";
 import { cn } from "@/lib/utils";
@@ -104,89 +106,6 @@ type Notice = {
   message: string;
   placement?: "top" | "bottom";
 } | null;
-
-type CampaignContact = {
-  phone: string;
-  values?: Record<string, string>;
-};
-
-function parseCsvRows(value: string): string[][] {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let field = "";
-  let quoted = false;
-
-  for (let index = 0; index < value.length; index += 1) {
-    const character = value[index];
-    if (character === '"') {
-      if (quoted && value[index + 1] === '"') {
-        field += '"';
-        index += 1;
-      } else {
-        quoted = !quoted;
-      }
-    } else if (character === "," && !quoted) {
-      row.push(field.trim());
-      field = "";
-    } else if ((character === "\n" || character === "\r") && !quoted) {
-      if (character === "\r" && value[index + 1] === "\n") index += 1;
-      row.push(field.trim());
-      if (row.some(Boolean)) rows.push(row);
-      row = [];
-      field = "";
-    } else {
-      field += character;
-    }
-  }
-
-  row.push(field.trim());
-  if (row.some(Boolean)) rows.push(row);
-  return rows;
-}
-
-function campaignContactsFromText(value: string): CampaignContact[] {
-  const rows = parseCsvRows(value);
-  if (rows.length === 0) return [];
-
-  const headers = rows[0].map((header) =>
-    header.replace(/^\uFEFF/, "").trim(),
-  );
-  const normalizedHeaders = headers.map((header) => header.toLowerCase());
-  const phoneIndex = normalizedHeaders.indexOf("phone_number");
-
-  if (phoneIndex >= 0) {
-    return rows.slice(1).map((values, index) => {
-      const phone = values[phoneIndex]?.trim() || "";
-      if (!isValidPhoneNumber(phone)) {
-        throw new Error(`CSV row ${index + 2} has an invalid phone_number.`);
-      }
-      // Extra columns become per-contact values for the agent's declared variables.
-      const contactValues = Object.fromEntries(
-        headers.flatMap((header, columnIndex) => {
-          const cell = values[columnIndex]?.trim();
-          return header && cell && columnIndex !== phoneIndex
-            ? [[normalizedHeaders[columnIndex], cell]]
-            : [];
-        }),
-      );
-      return Object.keys(contactValues).length > 0
-        ? { phone, values: contactValues }
-        : { phone };
-    });
-  }
-
-  return rows.map((values, index) => {
-    const first = values[0]?.trim() || "";
-    const second = values[1]?.trim() || "";
-    const phone = isValidPhoneNumber(second) ? second : first;
-    if (!isValidPhoneNumber(phone)) {
-      throw new Error(`Recipient row ${index + 1} has an invalid phone number.`);
-    }
-    return phone === second && first
-      ? { phone, values: { contact_name: first } }
-      : { phone };
-  });
-}
 
 // A provider credential choice is "managed", "keep" (an existing write-only BYOK
 // credential on a saved agent), or a `$secrets.<set>.<key>` reference.
@@ -1353,7 +1272,7 @@ export function AgentStudioPanel({
         body: JSON.stringify({
           name: campaignName.trim(),
           agent_id: selectedAgentId,
-          transport: { type: "telephony", from: selectedPhoneNumberId },
+          transport: { type: "telephony", from: [selectedPhoneNumberId] },
           contacts,
           schedule: startImmediately
             ? { mode: "immediate" }
@@ -2572,7 +2491,7 @@ export function AgentStudioPanel({
                 required
               />
               <p className="text-muted-foreground text-xs">
-                Enter one E.164 number per line, use name,number, or upload a CSV with a phone_number column. Additional columns become contact values for the agent&apos;s declared variables.
+                Enter one E.164 number or SIP username per line, use name,number, or upload a CSV with a phone_number column. Additional columns become contact values for the agent&apos;s declared variables.
               </p>
             </div>
             <div className="space-y-4 rounded-xl border border-border bg-muted/15 p-4">

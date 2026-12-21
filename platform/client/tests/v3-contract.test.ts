@@ -3,6 +3,8 @@ import { describe, expect, test } from "bun:test";
 import { TTS_VOICE_FIELD_PATHS, TTS_VOICE_URLS } from "../src/data/tts-voice-catalogs";
 import {
   agentUpdatePatch,
+  campaignContactPhone,
+  campaignContactsFromText,
   credentialFieldName,
   diffAgentPatch,
   llmVendorFromSaved,
@@ -250,5 +252,52 @@ describe("agentUpdatePatch", () => {
         next,
       ),
     ).toEqual({ pipeline: next.pipeline });
+  });
+});
+
+describe("campaign contacts", () => {
+  test("accepts E.164 numbers and non-E.164 SIP usernames", () => {
+    expect(campaignContactPhone("+15555550123")).toBe("+15555550123");
+    expect(campaignContactPhone(" +1 (555) 555-0123 ")).toBe("+15555550123");
+    expect(campaignContactPhone("alice")).toBe("alice");
+    expect(campaignContactPhone("ext.1001_front-desk")).toBe("ext.1001_front-desk");
+  });
+
+  test("rejects values that are neither, or are too long", () => {
+    expect(campaignContactPhone("")).toBeNull();
+    expect(campaignContactPhone("+")).toBeNull();
+    expect(campaignContactPhone("John Smith")).toBeNull();
+    expect(campaignContactPhone("_leading")).toBeNull();
+    expect(campaignContactPhone("sip:alice@example.com")).toBeNull();
+    expect(campaignContactPhone(`+${"1".repeat(30)}`)).toBeNull();
+    expect(campaignContactPhone("a".repeat(31))).toBeNull();
+    expect(campaignContactPhone("a".repeat(30))).toBe("a".repeat(30));
+  });
+
+  test("parses CSV with a phone_number column and contact values", () => {
+    const contacts = campaignContactsFromText(
+      "phone_number,Customer_Name\n+1 555 555 0123,Ada\nfront-desk,\n",
+    );
+    expect(contacts).toEqual([
+      { phone: "+15555550123", values: { customer_name: "Ada" } },
+      { phone: "front-desk" },
+    ]);
+  });
+
+  test("parses free-form name,number and number,note rows", () => {
+    expect(
+      campaignContactsFromText("John Smith,+15555550123\n+15555550124,vip\nAda,alice\nbob"),
+    ).toEqual([
+      { phone: "+15555550123", values: { contact_name: "John Smith" } },
+      { phone: "+15555550124" },
+      { phone: "alice", values: { contact_name: "Ada" } },
+      { phone: "bob" },
+    ]);
+  });
+
+  test("reports the failing row", () => {
+    expect(() => campaignContactsFromText("phone_number\nnot valid")).toThrow(
+      "CSV row 2 has an invalid phone number or SIP username.",
+    );
   });
 });

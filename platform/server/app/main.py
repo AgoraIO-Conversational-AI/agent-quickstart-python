@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -37,6 +38,9 @@ from .v3 import dispatch, error_response, get_v3_client
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("agora-studio-demo")
 app = FastAPI(title="Agora Studio API demo", version="0.1.0")
+
+# A test call needs a full phone number. Only campaign contacts may be SIP usernames.
+E164_PATTERN = re.compile(r"\+[1-9][0-9]{1,14}")
 
 
 def json_response(content: Any, status: int = 200) -> JSONResponse:
@@ -364,7 +368,7 @@ async def place_call(request: Request) -> JSONResponse:
         return value.strip() if isinstance(value, str) else ""
 
     phone, agent_id, number_id = text("to"), text("agentId"), text("phoneNumberId")
-    if not phone.startswith("+") or not agent_id or not number_id:
+    if not E164_PATTERN.fullmatch(phone) or not agent_id or not number_id:
         return json_response(
             {
                 "error": (
