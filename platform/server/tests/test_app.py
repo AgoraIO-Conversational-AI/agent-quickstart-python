@@ -5,7 +5,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from agora_agent import AsyncAgora, Area
+from agora_agent import AsyncAgora
 
 from app import v3
 from app.config import get_settings
@@ -179,7 +179,6 @@ def upstream(monkeypatch):
 
     def fake_client(app_id: str) -> AsyncAgora:
         return AsyncAgora(
-            area=Area.US,
             app_id=app_id,
             customer_id="customer",
             customer_secret="secret",
@@ -192,7 +191,7 @@ def upstream(monkeypatch):
     get_settings.cache_clear()
 
 
-PROJECT = "/conversational-ai/v1/projects/app-id"
+PROJECT = "/v1/projects/app-id"
 
 
 def test_v3_list_passes_allowed_query_with_basic_auth(upstream) -> None:
@@ -200,13 +199,13 @@ def test_v3_list_passes_allowed_query_with_basic_auth(upstream) -> None:
     page = {"data": {"count": 0, "list": []}, "has_more": False, "next_cursor": None}
     responses[("GET", f"{PROJECT}/sessions")] = httpx.Response(200, json=page)
     response = client.get(
-        "/api/v3/sessions?limit=5&status=RUNNING,STOPPED&started_after=10&bogus=1"
+        "/api/v3/sessions?limit=5&status=running,stopped&started_after=10&bogus=1"
     )
     assert response.status_code == 200
     assert response.json() == page
     sent = calls[0]
     assert sent.url.params["limit"] == "5"
-    assert sent.url.params["status"] == "RUNNING,STOPPED"
+    assert sent.url.params["status"] == "running,stopped"
     assert sent.url.params["started_after"] == "10"
     assert "bogus" not in sent.url.params
     expected = base64.b64encode(b"customer:secret").decode()
@@ -239,16 +238,30 @@ def test_v3_secret_name_allowed_only_on_create(upstream) -> None:
     assert len(calls) == 1
 
 
-@pytest.mark.parametrize("host", ["agents.api.agora.io", "jp.agents.api.agora.io"])
-def test_platform_origin_retrieves_session_by_id(upstream, monkeypatch, host) -> None:
+@pytest.mark.parametrize(
+    ("base_url", "origin", "project"),
+    [
+        (None, "https://agents.api.agora.io", PROJECT),
+        ("https://agents.api.agora.io", "https://agents.api.agora.io", PROJECT),
+        (
+            "https://gateway.example",
+            "https://gateway.example",
+            "/conversational-ai/v1/projects/app-id",
+        ),
+    ],
+)
+def test_platform_origin_retrieves_session_by_id(
+    upstream, monkeypatch, base_url, origin, project
+) -> None:
     calls, responses = upstream
-    monkeypatch.setenv("AGORA_AGENTS_V3_BASE_URL", f"https://{host}")
-    path = "/v1/projects/app-id/sessions/sess-1"
-    session = {"agent_session_id": "sess-1", "status": "RUNNING", "start_ts": 1}
+    if base_url:
+        monkeypatch.setenv("AGORA_AGENTS_V3_BASE_URL", base_url)
+    path = f"{project}/sessions/sess-1"
+    session = {"agent_session_id": "sess-1", "status": "running", "start_ts": 1}
     responses[("GET", path)] = httpx.Response(200, json=session)
     response = client.get("/api/v3/sessions/sess-1")
     assert response.json() == session
-    assert str(calls[0].url) == f"https://{host}{path}"
+    assert str(calls[0].url) == f"{origin}{path}"
 
 
 def test_v3_secret_delete_uses_set_etag(upstream) -> None:
@@ -318,7 +331,7 @@ def test_v3_transport_failures(monkeypatch, failure, status) -> None:
 
     def fake_client(app_id: str) -> AsyncAgora:
         return AsyncAgora(
-            area=Area.US, app_id=app_id, customer_id="customer", customer_secret="secret",
+            app_id=app_id, customer_id="customer", customer_secret="secret",
             httpx_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
         )
 
@@ -374,7 +387,7 @@ def test_call_starts_telephony_session(upstream) -> None:
         json={"to": "+15555550123", "agentId": AGENT_ID, "phoneNumberId": NUMBER_ID},
     )
     assert response.status_code == 200
-    assert response.json() == {"ok": True, "agentSessionId": "sess-1", "status": "STARTING"}
+    assert response.json() == {"ok": True, "agentSessionId": "sess-1", "status": "starting"}
     sent = json.loads(calls[0].content)
     assert calls[0].headers["authorization"].startswith("Basic ")
     assert sent["labels"] == {"source": "quickstart", "agent_id": AGENT_ID}

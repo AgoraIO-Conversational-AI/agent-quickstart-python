@@ -46,7 +46,7 @@ export function StudioCallHistory({
     setError(null);
     try {
       const page = await v3Fetch(
-        "sessions?status=RUNNING,STOPPED,FAILED&limit=20",
+        "sessions?status=starting,running,stopping,stopped,failed&limit=20",
       );
       // List items carry only id/status/start time; load details for name + analysis.
       const summaries = listItems<SessionDetail>(page);

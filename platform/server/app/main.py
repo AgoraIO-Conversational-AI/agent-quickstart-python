@@ -403,7 +403,7 @@ async def place_call(request: Request) -> JSONResponse:
         {
             "ok": True,
             "agentSessionId": session.get("agent_session_id"),
-            "status": session.get("status") or "STARTING",
+            "status": session.get("status") or "starting",
         }
     )
 

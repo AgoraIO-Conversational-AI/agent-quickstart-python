@@ -5,11 +5,8 @@ Run the commands below from `platform/`. For the browser voice agent, see the [R
 A standalone web application for managing Agora Conversational AI v3
 resources and testing outbound voice agents.
 
-> **v3 preview.** The backend pins the
-> [Python SDK source](https://github.com/AgoraIO/agora-agents-python/commit/cb9118d81ee9078c9b51dbd3c99f1e552d1a9629)
-> while the release is pending. This revision exposes resources directly on
-> `AsyncAgora`, including `client.agents` and `client.sessions`. Reinstall
-> the server dependencies when upgrading from the earlier PyPI preview.
+> `server/pyproject.toml` pins the `agora-agents` SDK to a commit. Replace the
+> pin with the released 3.0.0 once it is published.
 
 The frontend is React 19 with Vite, TypeScript, Tailwind CSS, and
 TanStack Router. The backend is Python 3.11+ with FastAPI and the
@@ -201,7 +198,7 @@ lists optional launcher overrides.
 | `AGORA_APP_ID` | Yes | Initial/fallback Agora project before a server-signed project selection is stored |
 | `AGORA_CUSTOMER_ID` | Yes | Server-side Basic authentication username (v3 SDK and console API) |
 | `AGORA_CUSTOMER_SECRET` | Yes | Server-side Basic authentication password (v3 SDK and console API) |
-| `AGORA_AGENTS_V3_BASE_URL` | No | v3 API origin read by the SDK; defaults to `https://preview.ai.agora.io` |
+| `AGORA_AGENTS_V3_BASE_URL` | No | v3 API origin read by the SDK; defaults to `https://agents.api.agora.io` |
 | `AGORA_STUDIO_API_BASE` | No | Console projects API origin; defaults to `https://api.agora.io` |
 | `AGORA_STUDIO_DEBUG` | No | Enables additional console API request logging |
 | `SESSION_JWT_SECRET` | SSO only | Signs the local session cookie; minimum 32 characters |
@@ -347,7 +344,7 @@ return JSON `405` responses. They are never handled by the SPA fallback.
   `request_options`, or conditional/idempotency headers.
 - Preserve upstream status codes and JSON bodies returned by the SDK.
 - Validate outbound call input before starting a session.
-- Keep `agentSessionId` nullable and default missing call status to `STARTING`.
+- Keep `agentSessionId` nullable and default missing call status to `starting`; compare statuses in any case.
 - Register API routes before the SPA fallback. Unknown `/api/*` paths must
   return JSON, not `index.html`.
 - Use bounded timeouts for every external request.
@@ -423,7 +420,7 @@ bun run install
 ### v3 API returns `401` or `403`
 
 Verify `AGORA_CUSTOMER_ID`, `AGORA_CUSTOMER_SECRET`, and `AGORA_APP_ID`, and
-that the project is enabled for the v3 preview. These are server-side values
+that Conversational AI is enabled for the project. These are server-side values
 and are different from provider API keys stored in v3 secret sets.
 
 ### SSO callback fails

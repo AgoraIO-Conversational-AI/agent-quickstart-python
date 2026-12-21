@@ -6,7 +6,7 @@ import logging
 from functools import lru_cache
 from typing import Any, Callable, Mapping
 
-from agora_agent import AsyncAgora, Area
+from agora_agent import AsyncAgora
 from agora_agent.v3 import (
     V3ApiError,
     V3ConfigurationError,
@@ -66,7 +66,6 @@ class UnsupportedResource(RouteError):
 def get_v3_client(app_id: str) -> AsyncAgora:
     settings = get_settings()
     return AsyncAgora(
-        area=Area.US,
         app_id=app_id,
         customer_id=settings.require("AGORA_CUSTOMER_ID", settings.agora_customer_id),
         customer_secret=settings.require(
