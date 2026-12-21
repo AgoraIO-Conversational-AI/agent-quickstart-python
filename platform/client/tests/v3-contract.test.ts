@@ -1,7 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
 import { TTS_VOICE_FIELD_PATHS, TTS_VOICE_URLS } from "../src/data/tts-voice-catalogs";
-import { credentialFieldName, llmVendorFromSaved } from "../src/lib/v3-contract";
+import {
+  agentUpdatePatch,
+  credentialFieldName,
+  diffAgentPatch,
+  llmVendorFromSaved,
+  mergePatch,
+} from "../src/lib/v3-contract";
 
 describe("provider credentials", () => {
   test("uses each vendor's own field name", () => {
@@ -26,5 +32,223 @@ describe("provider credentials", () => {
   test("Hume AI is no longer offered", () => {
     expect("humeai" in TTS_VOICE_URLS).toBe(false);
     expect("humeai" in TTS_VOICE_FIELD_PATHS).toBe(false);
+  });
+});
+
+describe("mergePatch (PATCH /agents/{id})", () => {
+  test("resets removed variable booleans to false instead of null", () => {
+    const previous = {
+      variables: {
+        outcome: { type: "str", extract: true, required: true, options: ["a", "b"] },
+        dropped: { type: "bool", extract: true },
+      },
+    };
+    const patch = mergePatch(previous, { variables: { outcome: { type: "str" } } });
+    expect(patch.variables).toEqual({
+      outcome: { type: "str", extract: false, required: false, options: null },
+      dropped: null,
+    });
+  });
+
+  test("sends managed credentials as { mode: managed } without fields", () => {
+    const previous = {
+      pipeline: {
+        mode: "cascaded",
+        llm: { vendor: "openai", credential: { mode: "byok", fields: {} } },
+      },
+    };
+    const patch = mergePatch(previous, {
+      pipeline: { mode: "cascaded", llm: { vendor: "openai", credential: { mode: "managed" } } },
+    });
+    expect(patch).toEqual({
+      pipeline: { mode: "cascaded", llm: { vendor: "openai", credential: { mode: "managed" } } },
+    });
+  });
+
+  test("never echoes or clears the read-only TTS model", () => {
+    const previous = {
+      pipeline: {
+        mode: "cascaded",
+        tts: { vendor: "minimax", model: "speech-2.8-turbo", params: { voice_setting: { voice_id: "a" } } },
+      },
+    };
+    const patch = mergePatch(previous, {
+      pipeline: { mode: "cascaded", tts: { vendor: "minimax", params: { voice_setting: { voice_id: "b" } } } },
+    });
+    expect((patch.pipeline as { tts: Record<string, unknown> }).tts).toEqual({
+      vendor: "minimax",
+      params: { voice_setting: { voice_id: "b" } },
+    });
+  });
+
+  test("replaces the pipeline variant when the mode switches", () => {
+    const previous = {
+      pipeline: {
+        mode: "realtime",
+        mllm: { vendor: "openai" },
+        turn_detection: { type: "server_vad", threshold: "high" },
+        silence_config: { enabled: true, timeout_ms: 5000, action: "speak", content: "Hi?" },
+      },
+    };
+    const next = {
+      pipeline: {
+        mode: "cascaded",
+        llm: { vendor: "openai" },
+        tts: { vendor: "minimax" },
+        turn_detection: { end_of_speech: { type: "vad", silence_duration_ms: 480 } },
+      },
+    };
+    expect(mergePatch(previous, next)).toEqual(next);
+  });
+
+  test("never sends pipeline: null when the agent had no pipeline", () => {
+    const patch = mergePatch(
+      { agent_name: "a", pipeline: null },
+      { agent_name: "b", pipeline: { mode: "cascaded" } },
+    );
+    expect(patch).toEqual({ agent_name: "b", pipeline: { mode: "cascaded" } });
+  });
+
+  test("clears removed nested cascaded fields with null", () => {
+    expect(mergePatch(
+      { pipeline: { mode: "cascaded", turn_detection: { speech_threshold: 0.5, interruption: { mode: "start_of_speech" } } } },
+      { pipeline: { mode: "cascaded", turn_detection: { interruption: { mode: "start_of_speech" } } } },
+    )).toEqual({
+      pipeline: { mode: "cascaded", turn_detection: { speech_threshold: null, interruption: { mode: "start_of_speech" } } },
+    });
+  });
+
+  test("diffAgentPatch sends only agent_name on rename and preserves unmanaged tools, mcp_servers, and VAD", () => {
+    const baseline = {
+      agent_name: "Support",
+      instructions: "Be concise.",
+      greeting: { mode: "text", text: "Hello" },
+      variables: { outcome: { type: "str", extract: true, description: "Outcome" } },
+      pipeline: {
+        mode: "cascaded",
+        asr: { vendor: "ares", language: "en-US", credential: { mode: "managed" } },
+        llm: { vendor: "openai", model: "gpt-4o-mini", max_history: 10, credential: { mode: "managed" } },
+        tts: { vendor: "minimax", params: { voice_setting: { voice_id: "v", speed: 1 } }, credential: { mode: "managed" } },
+      },
+    };
+    expect(diffAgentPatch(baseline, { ...baseline, agent_name: "Billing Support" })).toEqual({
+      agent_name: "Billing Support",
+    });
+    expect(
+      diffAgentPatch(baseline, {
+        ...baseline,
+        pipeline: { ...baseline.pipeline, llm: { ...baseline.pipeline.llm, model: "gpt-4.1" } },
+      }),
+    ).toEqual({
+      pipeline: { llm: { model: "gpt-4.1" } },
+    });
+    expect(
+      diffAgentPatch(baseline, {
+        ...baseline,
+        greeting: null,
+        variables: { outcome: { type: "str", description: "Outcome" } },
+      }),
+    ).toEqual({
+      greeting: null,
+      variables: { outcome: { extract: false } },
+    });
+  });
+});
+
+describe("agentUpdatePatch", () => {
+  const byok = { mode: "byok" };
+  const managed = { mode: "managed" };
+  const saved = (stages: Record<string, unknown>) => ({
+    agent_name: "Support",
+    pipeline: {
+      mode: "cascaded",
+      turn_detection: { speech_threshold: 0.4 },
+      silence_config: { enabled: false },
+      ...stages,
+    },
+  });
+  const form = (stages: Record<string, unknown>) => ({
+    agent_name: "Support",
+    pipeline: { mode: "cascaded", ...stages },
+  });
+
+  test("an unchanged form sends nothing", () => {
+    const agent = saved({ llm: { vendor: "openai", tools: [{}], mcp_servers: [{}], credential: managed } });
+    const baseline = form({ llm: { vendor: "openai", params: { model: "gpt-4o-mini" }, credential: managed } });
+    expect(agentUpdatePatch(agent, baseline, structuredClone(baseline))).toEqual({});
+  });
+
+  test("switching from your own key to managed clears the saved endpoint", () => {
+    const agent = saved({ tts: { vendor: "minimax", url: "wss://tts.example.com", params: { url: "wss://a.example.com" }, credential: byok } });
+    const patch = agentUpdatePatch(
+      agent,
+      form({ tts: { vendor: "minimax", params: { url: "wss://a.example.com", model: "m" } } }),
+      form({ tts: { vendor: "minimax", params: { model: "m" }, credential: managed } }),
+    );
+    expect(patch).toEqual({
+      pipeline: { tts: { params: { url: null }, credential: managed, url: null } },
+    });
+  });
+
+  test("switching vendors clears the old settings, endpoint and credential names", () => {
+    const agent = saved({
+      asr: { vendor: "ares", language: "en-US", params: { keywords: ["Agora"] }, credential: managed },
+      llm: { vendor: "openai", url: "https://llm.example.com", model: "m", params: { max_tokens: 5 }, tools: [{}], credential: byok },
+      tts: { vendor: "openai", model: "read-only", params: { voice: "coral" }, credential: byok },
+    });
+    const baseline = form({
+      asr: { vendor: "ares", language: "en-US", credential: managed },
+      llm: { vendor: "openai", params: {} },
+      tts: { vendor: "openai", params: { voice: "coral" } },
+    });
+    const next = form({
+      asr: { vendor: "microsoft", language: "en-US", params: { language: "en-US" }, credential: { mode: "byok", fields: { key: "$secrets.a.b" } } },
+      llm: { vendor: "openai", params: {} },
+      tts: { vendor: "microsoft", params: { voice_name: "v" }, credential: { mode: "byok", fields: { key: "$secrets.a.b" } } },
+    });
+    expect(agentUpdatePatch(agent, baseline, next)).toEqual({
+      pipeline: {
+        asr: {
+          vendor: "microsoft",
+          language: "en-US",
+          params: { language: "en-US", keywords: null },
+          credential: { mode: "byok", fields: { key: "$secrets.a.b" } },
+        },
+        tts: {
+          vendor: "microsoft",
+          params: { voice_name: "v", voice: null },
+          credential: { mode: "byok", fields: { api_key: null, key: "$secrets.a.b" } },
+        },
+      },
+    });
+    const llm = agentUpdatePatch(
+      agent,
+      baseline,
+      form({ ...next.pipeline, llm: { vendor: "groq", url: "https://groq.example.com", params: { model: "g" } } }),
+    ).pipeline as { llm: Record<string, unknown> };
+    expect(llm.llm).toEqual({
+      vendor: "groq",
+      url: "https://groq.example.com",
+      model: null,
+      params: { model: "g", max_tokens: null },
+    });
+  });
+
+  test("a stage the agent does not have yet is sent whole", () => {
+    const asr = { vendor: "ares", language: "fr-FR", credential: managed };
+    expect(
+      agentUpdatePatch(saved({}), form({ asr: { ...asr, language: "en-US" } }), form({ asr })),
+    ).toEqual({ pipeline: { asr } });
+  });
+
+  test("switching a realtime agent replaces the pipeline without nulls", () => {
+    const next = form({ llm: { vendor: "openai" }, turn_detection: { end_of_speech: { type: "vad" } } });
+    expect(
+      agentUpdatePatch(
+        { agent_name: "Support", pipeline: { mode: "realtime", mllm: { vendor: "openai" } } },
+        { agent_name: "Support", pipeline: { mode: "realtime" } },
+        next,
+      ),
+    ).toEqual({ pipeline: next.pipeline });
   });
 });

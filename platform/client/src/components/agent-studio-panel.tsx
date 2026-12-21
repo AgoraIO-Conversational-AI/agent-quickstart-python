@@ -1,4 +1,4 @@
-import { buildProviderParams, defaultProviderValues, ProviderConfigFields, providerValuesFromParams, type ProviderConfigValues } from "@/components/provider-config-fields";
+import { buildProviderParams, defaultProviderValues, ProviderConfigFields, providerValuesFromParams, withoutFormFields, type ProviderConfigValues } from "@/components/provider-config-fields";
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -35,7 +35,13 @@ import { Label } from "@/components/ui/label";
 import { isValidPhoneNumber, PhoneField } from "@/components/phone-field";
 import { Textarea } from "@/components/ui/textarea";
 import { formatTimestamp, v3Fetch, v3ListAll } from "@/components/v3-api";
-import { credentialFieldName, llmVendorFromSaved, type ProviderKind } from "@/lib/v3-contract";
+import {
+  agentUpdatePatch,
+  credentialFieldName,
+  isRecord,
+  llmVendorFromSaved,
+  type ProviderKind,
+} from "@/lib/v3-contract";
 import { cn } from "@/lib/utils";
 
 type AgentSummary = {
@@ -214,30 +220,6 @@ function choiceFromCredential(value: unknown): string {
   return nestedString(value, ["mode"]) === "byok"
     ? KEEP_CREDENTIAL
     : MANAGED_CREDENTIAL;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-// JSON merge patch from the loaded agent to the edited one: keys that were
-// removed become null. Write-only credentials are never cleared implicitly.
-function mergePatch(
-  previous: unknown,
-  next: Record<string, unknown>,
-): Record<string, unknown> {
-  const patch: Record<string, unknown> = { ...next };
-  if (!isRecord(previous)) return patch;
-  for (const [key, value] of Object.entries(previous)) {
-    if (key === "credential") continue;
-    const nextValue = next[key];
-    if (!(key in next)) {
-      if (value !== null && value !== undefined) patch[key] = null;
-    } else if (isRecord(value) && isRecord(nextValue)) {
-      patch[key] = mergePatch(value, nextValue);
-    }
-  }
-  return patch;
 }
 
 const DEFAULT_VARIABLES = {
@@ -439,8 +421,12 @@ export function AgentStudioPanel({
   const [agentFormDirty, setAgentFormDirty] = useState(false);
   const [agentActionsAtRest, setAgentActionsAtRest] = useState(false);
   const agentActionsAnchorRef = useRef<HTMLDivElement | null>(null);
-  // The saved agent as last loaded; updates are sent as a merge patch against it.
+  // The saved agent as last loaded, and the form built from it. Updates send
+  // only what differs between that form and the edited one.
   const loadedAgentRef = useRef<Record<string, unknown> | null>(null);
+  const loadedFormBodyRef = useRef<Record<string, unknown> | null>(null);
+  const captureBaselineRef = useRef(false);
+  const [loadedAgentVersion, setLoadedAgentVersion] = useState(0);
   const [savingCampaign, setSavingCampaign] = useState(false);
   const [campaignActionId, setCampaignActionId] = useState("");
   const [testAgentPickerOpen, setTestAgentPickerOpen] = useState(false);
@@ -662,6 +648,8 @@ export function AgentStudioPanel({
 
   const resetAgentDetailsState = useCallback((blank = false) => {
     loadedAgentRef.current = null;
+    loadedFormBodyRef.current = null;
+    captureBaselineRef.current = false;
     setAgentName(blank ? "" : "Outbound concierge");
     setSystemPrompt(
       blank
@@ -701,21 +689,36 @@ export function AgentStudioPanel({
         variables: detail.variables ?? null,
         pipeline: detail.pipeline ?? null,
       };
+      loadedFormBodyRef.current = null;
+      captureBaselineRef.current = true;
+      setLoadedAgentVersion((version) => version + 1);
       setAgentName(name);
       setSystemPrompt(detail.instructions || "");
       setGreetingMessage(detail.greeting?.text || "");
       setVariablesJson(JSON.stringify(detail.variables || {}, null, 2));
       const pipeline = detail.pipeline;
       if (!isRecord(pipeline)) return;
+      if (pipeline.mode === "realtime") {
+        setNotice({
+          kind: "warning",
+          message:
+            "This agent uses a realtime (speech-to-speech) pipeline. This editor works with cascaded pipelines, so saving here switches the agent to cascaded ASR, LLM and TTS.",
+        });
+      }
 
       const asr = nestedRecord(pipeline, ["asr"]);
-      setAsrVendor(nestedString(asr, ["vendor"]) || "ares");
+      const configuredAsrVendor = nestedString(asr, ["vendor"]) || "ares";
+      const loadedAsrParams = nestedRecord(asr, ["params"]);
+      setAsrVendor(configuredAsrVendor);
       setAsrLanguage(
         nestedString(asr, ["language"]) ||
           nestedString(asr, ["params", "language"]) ||
           "en-US",
       );
-      setAsrParamsJson(providerParamsJson(nestedRecord(asr, ["params"])));
+      setAsrParamsJson(providerParamsJson(loadedAsrParams));
+      setAsrProviderValues(
+        providerValuesFromParams("asr", configuredAsrVendor, loadedAsrParams),
+      );
       setAsrCredential(choiceFromCredential(asr.credential));
 
       const llm = nestedRecord(pipeline, ["llm"]);
@@ -729,8 +732,13 @@ export function AgentStudioPanel({
       setLlmCredential(choiceFromCredential(llm.credential));
 
       const tts = nestedRecord(pipeline, ["tts"]);
-      setTtsVendor(nestedString(tts, ["vendor"]) || "minimax");
-      setTtsParamsJson(providerParamsJson(nestedRecord(tts, ["params"])));
+      const configuredTtsVendor = nestedString(tts, ["vendor"]) || "minimax";
+      const loadedTtsParams = nestedRecord(tts, ["params"]);
+      setTtsVendor(configuredTtsVendor);
+      setTtsParamsJson(providerParamsJson(loadedTtsParams));
+      setTtsProviderValues(
+        providerValuesFromParams("tts", configuredTtsVendor, loadedTtsParams),
+      );
       setTtsModel(
         nestedString(tts, ["params", "model"]) ||
           nestedString(tts, ["params", "model_id"]),
@@ -932,16 +940,22 @@ export function AgentStudioPanel({
     }
   }
 
-  function buildAgentBody(): Record<string, unknown> {
-    if (ttsVendor === "humeai") {
+  // "create" includes the default turn detection and silence settings. "update"
+  // leaves them out, because the form does not show them. "baseline" is the same
+  // as "update" but skips the checks, to record a saved agent as it was loaded.
+  function buildAgentBody(
+    purpose: "create" | "update" | "baseline" = "create",
+  ): Record<string, unknown> {
+    if (purpose !== "baseline" && ttsVendor === "humeai") {
       throw new Error("Hume AI TTS is no longer supported. Select another TTS vendor.");
     }
     const usable = (choice: string) =>
       Boolean(choice) && (choice !== KEEP_CREDENTIAL || Boolean(selectedAgentId));
     if (
-      !usable(llmCredential) ||
-      (asrVendor !== "ares" && !usable(asrCredential)) ||
-      !usable(ttsCredential)
+      purpose !== "baseline" &&
+      (!usable(llmCredential) ||
+        (asrVendor !== "ares" && !usable(asrCredential)) ||
+        !usable(ttsCredential))
     ) {
       throw new Error(
         "Choose Agora managed or a stored secret for every provider.",
@@ -977,7 +991,7 @@ export function AgentStudioPanel({
       ttsProviderValues,
     );
     asrParams = {
-      ...asrParams,
+      ...withoutFormFields("asr", asrVendor, asrParams),
       ...documentedAsrParams,
       ...(asrVendor === "deepgram" &&
       !("model" in documentedAsrParams)
@@ -985,7 +999,7 @@ export function AgentStudioPanel({
         : {}),
     };
     ttsParams = {
-      ...ttsParams,
+      ...withoutFormFields("tts", ttsVendor, ttsParams),
       ...documentedTtsParams,
       ...(Object.keys(documentedTtsParams).length === 0 && ttsModel.trim()
         ? { model: ttsModel.trim() }
@@ -1068,20 +1082,40 @@ export function AgentStudioPanel({
           { vendor: ttsVendor, params: ttsParams },
           ttsCredential,
         ),
-        turn_detection: {
-          start_of_speech: { type: "vad", prefix_padding_ms: 800 },
-          end_of_speech: { type: "vad", silence_duration_ms: 480 },
-          interruption: { mode: "start_of_speech" },
-        },
-        silence_config: {
-          enabled: true,
-          action: "think",
-          content: "politely ask if the user is still online",
-          timeout_ms: 10000,
-        },
+        ...(purpose === "create"
+          ? {
+              turn_detection: {
+                start_of_speech: { type: "vad", prefix_padding_ms: 800 },
+                end_of_speech: { type: "vad", silence_duration_ms: 480 },
+                interruption: { mode: "start_of_speech" },
+              },
+              silence_config: {
+                enabled: true,
+                action: "think",
+                content: "politely ask if the user is still online",
+                timeout_ms: 10000,
+              },
+            }
+          : {}),
       },
     };
   }
+
+  // Records the form once a saved agent has been loaded into it.
+  useEffect(() => {
+    if (!captureBaselineRef.current || !selectedAgentId) return;
+    captureBaselineRef.current = false;
+    let baseline: Record<string, unknown>;
+    try {
+      baseline = buildAgentBody("baseline");
+    } catch {
+      return; // Saving then asks to load the agent again.
+    }
+    const pipeline = loadedAgentRef.current?.pipeline;
+    if (!isRecord(pipeline)) delete baseline.pipeline;
+    else if (pipeline.mode === "realtime") baseline.pipeline = { mode: "realtime" };
+    loadedFormBodyRef.current = baseline;
+  }, [loadedAgentVersion, selectedAgentId]);
 
   async function saveAgent(event: FormEvent) {
     event.preventDefault();
@@ -1139,7 +1173,24 @@ export function AgentStudioPanel({
     setSavingAgent(true);
     setNotice(null);
     try {
-      const patch = mergePatch(loadedAgentRef.current, buildAgentBody());
+      const saved = loadedAgentRef.current;
+      const baseline = loadedFormBodyRef.current;
+      if (!saved || !baseline) {
+        throw new Error("Load the agent before saving changes.");
+      }
+      // A new cascaded pipeline also needs the default turn settings.
+      const editsPipeline =
+        isRecord(baseline.pipeline) && baseline.pipeline.mode === "cascaded";
+      const patch = agentUpdatePatch(
+        saved,
+        baseline,
+        buildAgentBody(editsPipeline ? "update" : "create"),
+      );
+      if (Object.keys(patch).length === 0) {
+        setAgentFormDirty(false);
+        setNotice({ kind: "success", placement, message: "No changes to save." });
+        return;
+      }
       const updated = await v3Fetch<AgentSummary>(
         `agents/${encodeURIComponent(selectedAgentId)}`,
         { method: "PATCH", body: JSON.stringify(patch) },

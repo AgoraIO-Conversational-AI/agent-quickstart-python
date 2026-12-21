@@ -408,3 +408,33 @@ def test_call_validation(body) -> None:
     response = client.post("/api/call", json=body)
     assert response.status_code == 400
     assert "E.164" in response.json()["error"]
+
+
+def test_v3_agent_patch_accepts_editor_updates(upstream) -> None:
+    """Partial stages and nulls sent by the agent editor pass SDK validation unchanged."""
+    calls, responses = upstream
+    path = f"{PROJECT}/agents/{AGENT_ID}"
+    agent = httpx.Response(200, json={"agent_id": AGENT_ID}, headers={"ETag": '"v1"'})
+    responses[("GET", path)] = responses[("PATCH", path)] = agent
+    patch = {
+        "variables": {"outcome": {"extract": False, "options": None}},
+        "pipeline": {
+            "llm": {"params": {"model": "gpt-4.1"}},
+            "asr": {
+                "vendor": "microsoft",
+                "params": {"language": "en-US", "keywords": None},
+                "credential": {
+                    "mode": "byok",
+                    "fields": {"api_key": None, "key": "$secrets.providers.azure"},
+                },
+            },
+            "tts": {
+                "url": None,
+                "params": {"url": None},
+                "credential": {"mode": "managed"},
+            },
+        },
+    }
+    response = client.patch(f"/api/v3/agents/{AGENT_ID}", json=patch)
+    assert response.status_code == 200, response.text
+    assert json.loads(calls[1].content) == patch
