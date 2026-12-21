@@ -335,12 +335,20 @@ describe("ARES keywords", () => {
   const agent = (asr: Record<string, unknown>) => ({ pipeline: { mode: "cascaded", asr } });
 
   test("are optional and stay Agora managed", () => {
-    const managed = { vendor: "ares", language: "en-US", credential: { mode: "managed" } };
+    const managed = { vendor: "ares", language: "en-US", params: {}, credential: { mode: "managed" } };
     expect(stage({}, "")).toEqual(managed);
     expect(stage({}, " , ")).toEqual(managed);
     expect(stage({}, "Agora, ConvoAI,")).toEqual({
       ...managed,
       params: { keywords: ["Agora", "ConvoAI"] },
+    });
+  });
+
+  test("clearing the only saved setting removes the keywords, not the whole params", () => {
+    const saved = agent(stage({}, "Agora"));
+    const next = agent(stage({}, ""));
+    expect(agentUpdatePatch({ saved, baseline: saved, next, speechDefaults: {} })).toEqual({
+      pipeline: { asr: { params: { keywords: null } } },
     });
   });
 

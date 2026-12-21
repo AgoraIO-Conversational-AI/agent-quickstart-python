@@ -328,6 +328,6 @@ export function aresStage(
     vendor: "ares",
     language,
     credential: { mode: "managed" },
-    ...(Object.keys(params).length > 0 ? { params } : {}),
+    params,
   };
 }
