@@ -14,6 +14,14 @@ export type SessionStatus =
   | "stopped"
   | "failed";
 
+/** Why a session failed, when the API reports it. */
+export type SessionFailure = {
+  code: string;
+  message: string;
+  provider?: string | null;
+  ts?: number;
+};
+
 export type SessionAnalysis = {
   status?: "pending" | "completed" | "failed" | "skipped";
   skip_reason?: string | null;
@@ -29,6 +37,7 @@ export type SessionDetail = {
   stop_ts?: number | null;
   status?: SessionStatus | string;
   message?: string | null;
+  failure?: SessionFailure | null;
   analysis?: SessionAnalysis | null;
 };
 

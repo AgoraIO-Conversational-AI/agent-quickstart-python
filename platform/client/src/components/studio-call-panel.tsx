@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { Loader2, PhoneCall, Sparkles } from "lucide-react";
+import { Loader2, PhoneCall, Sparkles, X } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -73,6 +74,9 @@ export function StudioCallPanel({
 }) {
   const [detail, setDetail] = useState<SessionDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [ending, setEnding] = useState(false);
+  const [endRequested, setEndRequested] = useState(false);
+  const [notice, setNotice] = useState<{ kind: "success" | "error"; text: string } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -111,6 +115,26 @@ export function StudioCallPanel({
   }, [agentSessionId, onCompleteChange]);
 
   const final = sessionIsFinal(detail?.status);
+  const status = (detail?.status || "starting").toLowerCase();
+  const canEnd = Boolean(detail) && !final && status !== "stopping" && !endRequested;
+
+  async function endSession() {
+    setEnding(true);
+    setNotice(null);
+    try {
+      await v3Fetch(`sessions/${encodeURIComponent(agentSessionId)}/stop`, { method: "POST" });
+      // The status poll reports when the session has stopped.
+      setEndRequested(true);
+      setNotice({ kind: "success", text: "Ending session..." });
+    } catch (stopError) {
+      setNotice({
+        kind: "error",
+        text: stopError instanceof Error ? stopError.message : "Could not end the session.",
+      });
+    } finally {
+      setEnding(false);
+    }
+  }
 
   return (
     <Card className="overflow-hidden border-border/80 shadow-lg">
@@ -124,9 +148,23 @@ export function StudioCallPanel({
               {detail?.agent_name || "Saved agent"} to {calleeE164}
             </CardDescription>
           </div>
-          <Badge variant={final ? "muted" : "success"} className="capitalize">
-            {(detail?.status || "starting").toLowerCase()}
-          </Badge>
+          <div className="flex items-center gap-2">
+            {canEnd && (
+              <Button
+                type="button"
+                size="sm"
+                variant="destructive"
+                aria-label="End session"
+                disabled={ending}
+                onClick={() => void endSession()}
+              >
+                {ending ? <Loader2 className="animate-spin" /> : <X />} End session
+              </Button>
+            )}
+            <Badge variant={final ? "muted" : "success"} className="capitalize">
+              {status}
+            </Badge>
+          </div>
         </div>
       </CardHeader>
       <CardContent className="space-y-4 pt-4">
@@ -135,8 +173,22 @@ export function StudioCallPanel({
           {detail?.start_ts != null && <span>Started: {formatTimestamp(detail.start_ts)}</span>}
           {detail?.stop_ts != null && <span>Stopped: {formatTimestamp(detail.stop_ts)}</span>}
           {detail?.message && <span className="sm:col-span-2">Message: {detail.message}</span>}
+          {detail?.failure && (
+            <span className="text-red-400 sm:col-span-2">
+              Failure: {detail.failure.message} ({detail.failure.code}
+              {detail.failure.provider ? `, ${detail.failure.provider}` : ""})
+            </span>
+          )}
         </div>
         {error && <p className="text-amber-400 text-xs">{error} Retrying...</p>}
+        {notice && (notice.kind === "error" || !final) && (
+          <p
+            role={notice.kind === "error" ? "alert" : "status"}
+            className={notice.kind === "error" ? "text-red-400 text-xs" : "text-muted-foreground text-xs"}
+          >
+            {notice.text}
+          </p>
+        )}
         {!detail && !error ? (
           <div className="text-muted-foreground flex items-center gap-2 py-6 text-sm">
             <Loader2 className="size-4 animate-spin" /> Waiting for the session...

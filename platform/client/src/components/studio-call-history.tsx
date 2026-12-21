@@ -140,6 +140,12 @@ export function StudioCallHistory({
                       {session.message && (
                         <p className="text-muted-foreground mt-1 text-xs">{session.message}</p>
                       )}
+                      {session.failure && (
+                        <p className="mt-1 text-xs text-red-400">
+                          {session.failure.message} ({session.failure.code}
+                          {session.failure.provider ? `, ${session.failure.provider}` : ""})
+                        </p>
+                      )}
                     </div>
                     <Badge
                       variant="outline"
