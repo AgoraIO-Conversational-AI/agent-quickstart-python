@@ -285,6 +285,13 @@ List routes pass through only `limit`, `cursor`, `order`, and for sessions
 - **Generic HTTP** TTS connects any OpenAI-compatible speech service. It needs
   an `https://` endpoint and your own key. Everything else is optional, and the
   sample rate defaults to 24000. The endpoint is stored in `pipeline.tts.url`, not in `params`.
+- **Agora managed** credentials are offered only where Agora provides them: ARES
+  and Deepgram ASR, OpenAI LLM, and Cartesia, Fish Audio, MiniMax and OpenAI
+  `tts-1` TTS. Other providers need your own key, stored as a secret.
+- **Amazon Transcribe and Amazon Polly** need two secrets, the access key ID and
+  the secret access key, plus an AWS region.
+- **Microsoft** ASR and TTS need your Azure region. **MiniMax** needs your group
+  ID when you use your own key.
 - **ARES** speech recognition accepts up to 128 optional keywords, sent in
   `pipeline.asr.params.keywords`. ARES always stays Agora managed.
 - Creating a secret set or a campaign sends an `Idempotency-Key` header, so a
