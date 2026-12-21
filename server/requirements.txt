@@ -2,6 +2,6 @@ fastapi>=0.100.0
 uvicorn>=0.20.0
 requests>=2.31.0
 python-dotenv>=1.0.0
-agora-agents @ https://github.com/AgoraIO/agora-agents-python/archive/e4fce6eaf46552b7255a53672d69a0689eca2f4e.zip
+agora-agents @ https://github.com/AgoraIO/agora-agents-python/archive/7af36a39652b2e57b79b8cbb0304eb80694a7f44.zip
 # Enables httpx to route through a SOCKS proxy (e.g. all_proxy=socks5://...)
 socksio>=1.0.0

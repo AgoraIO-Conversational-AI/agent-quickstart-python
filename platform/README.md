@@ -6,7 +6,7 @@ A standalone web application for managing Agora Conversational AI v3
 resources and testing outbound voice agents.
 
 > **v3 preview.** The backend pins the
-> [Python SDK source](https://github.com/AgoraIO/agora-agents-python/commit/e4fce6eaf46552b7255a53672d69a0689eca2f4e)
+> [Python SDK source](https://github.com/AgoraIO/agora-agents-python/commit/7af36a39652b2e57b79b8cbb0304eb80694a7f44)
 > (Clause GA contract alignment) while the release is pending. This revision exposes resources directly on
 > `AsyncAgora`, including `client.agents` and `client.sessions`. Reinstall
 > the server dependencies when upgrading from the earlier PyPI preview.

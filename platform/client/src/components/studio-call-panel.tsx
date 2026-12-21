@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { Loader2, PhoneCall, Sparkles } from "lucide-react";
+import { Loader2, PhoneCall, PhoneOff, Sparkles } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -74,10 +75,12 @@ export function StudioCallPanel({
 }) {
   const [detail, setDetail] = useState<SessionDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [stoppingCall, setStoppingCall] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     let timer: number | undefined;
+    let analysisPolls = 0;
 
     async function poll() {
       try {
@@ -89,10 +92,8 @@ export function StudioCallPanel({
         setError(null);
         const final = sessionIsFinal(next.status);
         onCompleteChange?.(final);
-        // Keep polling after the call ends until post-call analysis settles.
-        const analysisPending =
-          !next.analysis || next.analysis.status === "pending";
-        if (!final || analysisPending) {
+        // Analysis is optional. Give explicitly pending extraction one minute.
+        if (!final || (next.analysis?.status === "pending" && analysisPolls++ < 15)) {
           timer = window.setTimeout(poll, final ? 4000 : 2000);
         }
       } catch (pollError) {
@@ -112,6 +113,28 @@ export function StudioCallPanel({
   }, [agentSessionId, onCompleteChange]);
 
   const final = sessionIsFinal(detail?.status);
+  const status = sessionStatus(detail?.status);
+  const canStop = Boolean(detail) && !final && status !== "stopping";
+
+  async function stopCall() {
+    setStoppingCall(true);
+    setError(null);
+    try {
+      const next = await v3Fetch<SessionDetail>(
+        `sessions/${encodeURIComponent(agentSessionId)}/stop`,
+        { method: "POST" },
+      );
+      if (next && typeof next === "object" && "status" in next) {
+        setDetail((current) => ({ ...(current ?? {}), ...next }));
+      }
+    } catch (stopError) {
+      setError(
+        stopError instanceof Error ? stopError.message : "Could not stop the session.",
+      );
+    } finally {
+      setStoppingCall(false);
+    }
+  }
 
   return (
     <Card className="overflow-hidden border-border/80 shadow-lg">
@@ -125,9 +148,22 @@ export function StudioCallPanel({
               {detail?.agent_name || "Saved agent"} to {calleeE164}
             </CardDescription>
           </div>
-          <Badge variant={final ? "muted" : "success"} className="capitalize">
-            {sessionStatus(detail?.status) || "starting"}
-          </Badge>
+          <div className="flex items-center gap-2">
+            {canStop && (
+              <Button
+                type="button"
+                size="sm"
+                variant="destructive"
+                disabled={stoppingCall}
+                onClick={() => void stopCall()}
+              >
+                {stoppingCall ? <Loader2 className="animate-spin" /> : <PhoneOff />} End call
+              </Button>
+            )}
+            <Badge variant={final ? "muted" : "success"} className="capitalize">
+              {status || "starting"}
+            </Badge>
+          </div>
         </div>
       </CardHeader>
       <CardContent className="space-y-4 pt-4">

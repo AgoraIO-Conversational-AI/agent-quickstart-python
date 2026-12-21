@@ -37,6 +37,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { formatTimestamp, v3Fetch, v3ListAll } from "@/components/v3-api";
 import {
   campaignContactsFromText,
+  diffAgentPatch,
   isRecord,
   mergePatch,
   type CampaignContact,
@@ -342,6 +343,9 @@ export function AgentStudioPanel({
   const agentActionsAnchorRef = useRef<HTMLDivElement | null>(null);
   // The saved agent as last loaded; updates are sent as a merge patch against it.
   const loadedAgentRef = useRef<Record<string, unknown> | null>(null);
+  const loadedFormBodyRef = useRef<Record<string, unknown> | null>(null);
+  const captureBaselineRef = useRef(false);
+  const [loadedAgentVersion, setLoadedAgentVersion] = useState(0);
   const [savingCampaign, setSavingCampaign] = useState(false);
   const [campaignActionId, setCampaignActionId] = useState("");
   const [testAgentPickerOpen, setTestAgentPickerOpen] = useState(false);
@@ -563,6 +567,8 @@ export function AgentStudioPanel({
 
   const resetAgentDetailsState = useCallback((blank = false) => {
     loadedAgentRef.current = null;
+    loadedFormBodyRef.current = null;
+    captureBaselineRef.current = false;
     setAgentName(blank ? "" : "Outbound concierge");
     setSystemPrompt(
       blank
@@ -602,6 +608,9 @@ export function AgentStudioPanel({
         variables: detail.variables ?? null,
         pipeline: detail.pipeline ?? null,
       };
+      loadedFormBodyRef.current = null;
+      captureBaselineRef.current = true;
+      setLoadedAgentVersion((version) => version + 1);
       setAgentName(name);
       setSystemPrompt(detail.instructions || "");
       setGreetingMessage(detail.greeting?.text || "");
@@ -610,13 +619,18 @@ export function AgentStudioPanel({
       if (!isRecord(pipeline)) return;
 
       const asr = nestedRecord(pipeline, ["asr"]);
-      setAsrVendor(nestedString(asr, ["vendor"]) || "ares");
+      const configuredAsrVendor = nestedString(asr, ["vendor"]) || "ares";
+      const loadedAsrParams = nestedRecord(asr, ["params"]);
+      setAsrVendor(configuredAsrVendor);
       setAsrLanguage(
         nestedString(asr, ["language"]) ||
           nestedString(asr, ["params", "language"]) ||
           "en-US",
       );
-      setAsrParamsJson(providerParamsJson(nestedRecord(asr, ["params"])));
+      setAsrParamsJson(providerParamsJson(loadedAsrParams));
+      setAsrProviderValues(
+        providerValuesFromParams("asr", configuredAsrVendor, loadedAsrParams),
+      );
       setAsrCredential(choiceFromCredential(asr.credential));
 
       const llm = nestedRecord(pipeline, ["llm"]);
@@ -629,8 +643,13 @@ export function AgentStudioPanel({
       setLlmCredential(choiceFromCredential(llm.credential));
 
       const tts = nestedRecord(pipeline, ["tts"]);
-      setTtsVendor(nestedString(tts, ["vendor"]) || "minimax");
-      setTtsParamsJson(providerParamsJson(nestedRecord(tts, ["params"])));
+      const configuredTtsVendor = nestedString(tts, ["vendor"]) || "minimax";
+      const loadedTtsParams = nestedRecord(tts, ["params"]);
+      setTtsVendor(configuredTtsVendor);
+      setTtsParamsJson(providerParamsJson(loadedTtsParams));
+      setTtsProviderValues(
+        providerValuesFromParams("tts", configuredTtsVendor, loadedTtsParams),
+      );
       setTtsModel(
         nestedString(tts, ["params", "model"]) ||
           nestedString(tts, ["params", "model_id"]),
@@ -832,7 +851,7 @@ export function AgentStudioPanel({
     }
   }
 
-  function buildAgentBody(): Record<string, unknown> {
+  function buildAgentBody(options?: { forUpdate?: boolean }): Record<string, unknown> {
     const usable = (choice: string) =>
       Boolean(choice) && (choice !== KEEP_CREDENTIAL || Boolean(selectedAgentId));
     if (
@@ -961,20 +980,34 @@ export function AgentStudioPanel({
               ),
         llm: withCredential("llm", llmVendor, llm, llmCredential),
         tts: withCredential("tts", ttsVendor, ttsConfig, ttsCredential),
-        turn_detection: {
-          start_of_speech: { type: "vad", prefix_padding_ms: 800 },
-          end_of_speech: { type: "vad", silence_duration_ms: 480 },
-          interruption: { mode: "start_of_speech" },
-        },
-        silence_config: {
-          enabled: true,
-          action: "think",
-          content: "politely ask if the user is still online",
-          timeout_ms: 10000,
-        },
+        ...(options?.forUpdate
+          ? {}
+          : {
+              turn_detection: {
+                start_of_speech: { type: "vad", prefix_padding_ms: 800 },
+                end_of_speech: { type: "vad", silence_duration_ms: 480 },
+                interruption: { mode: "start_of_speech" },
+              },
+              silence_config: {
+                enabled: true,
+                action: "think",
+                content: "politely ask if the user is still online",
+                timeout_ms: 10000,
+              },
+            }),
       },
     };
   }
+
+  useEffect(() => {
+    if (!captureBaselineRef.current || !selectedAgentId) return;
+    captureBaselineRef.current = false;
+    try {
+      loadedFormBodyRef.current = buildAgentBody({ forUpdate: true });
+    } catch {
+      loadedFormBodyRef.current = null;
+    }
+  }, [loadedAgentVersion, selectedAgentId]);
 
   async function saveAgent(event: FormEvent) {
     event.preventDefault();
@@ -1032,7 +1065,19 @@ export function AgentStudioPanel({
     setSavingAgent(true);
     setNotice(null);
     try {
-      const patch = mergePatch(loadedAgentRef.current, buildAgentBody());
+      const nextBody = buildAgentBody({ forUpdate: true });
+      const patch = loadedFormBodyRef.current
+        ? diffAgentPatch(loadedFormBodyRef.current, nextBody)
+        : mergePatch(loadedAgentRef.current, nextBody);
+      if (Object.keys(patch).length === 0) {
+        setAgentFormDirty(false);
+        setNotice({
+          kind: "success",
+          placement,
+          message: "No changes to save.",
+        });
+        return;
+      }
       const updated = await v3Fetch<AgentSummary>(
         `agents/${encodeURIComponent(selectedAgentId)}`,
         { method: "PATCH", body: JSON.stringify(patch) },
