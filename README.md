@@ -6,6 +6,8 @@
 
 Build a production-style voice agent with a Next.js web client and Python FastAPI backend. This quickstart includes live transcript, agent visualizer ([Agent UIKit](https://agoraio-conversational-ai.github.io/agent-uikit/)), and managed STT/LLM/TTS defaults.
 
+> **Prerelease SDK.** This quickstart uses the Agora Agents Python SDK v3 beta, `agora-agents==3.0.0b1`. pip installs a prerelease only when it is pinned exactly, as in `server/requirements.txt` and `platform/server/pyproject.toml`.
+
 ## Choose a quickstart
 
 - **RTC voice agent** is the CLI default. Follow the instructions below using your App ID and App Certificate.
@@ -43,9 +45,7 @@ Install the CLI (skip if already installed), scaffold the Python quickstart, ins
 
 If the agent does not join or transcripts do not appear, run **`agora project doctor --deep`** to check credentials, feature enablement, network reachability, and local env binding.
 
-The server uses the v3 SDK revision pinned in `server/requirements.txt`. Each RTC session sends the managed agent configuration inline.
-
-Replace the pin with `agora-agents==3.0.0b1`, the v3 beta, once it is published. After you change it, rerun `bun run setup` to rebuild the virtual environment, because pip can otherwise keep the installed build.
+The server uses `agora-agents==3.0.0b1` from `server/requirements.txt`. Each RTC session sends the managed agent configuration inline.
 
 RTC sessions are ephemeral. The browser's `agent_id` identifies the running session for stopping calls. See the commented example in `server/src/agent.py` for optional one-time agent provisioning and reuse.
 

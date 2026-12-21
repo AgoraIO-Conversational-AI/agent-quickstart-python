@@ -80,7 +80,7 @@ agora quickstart env write ..
 
 **Note**: The service uses Token007 authentication generated from `AGORA_APP_ID` and `AGORA_APP_CERTIFICATE`. Third-party vendor keys are not required in this default managed setup. The current default chain matches the Next.js quickstart: `DeepgramSTT` (`nova-3`) + `OpenAI` (`gpt-4o-mini`) + `MiniMaxTTS` (`speech-2.6-turbo` / `English_captivating_female1`). The FastAPI sample now uses `AsyncAgora` so the request path matches the local Agora guidance for async frameworks.
 
-The server uses the v3 SDK revision pinned in `server/requirements.txt`. Replace the pin with `agora-agents==3.0.0b1`, the v3 beta, once it is published. Each RTC session sends the managed agent configuration inline.
+The server uses `agora-agents==3.0.0b1`, the v3 beta, from `server/requirements.txt`. Each RTC session sends the managed agent configuration inline.
 
 RTC sessions are ephemeral. The browser's `agent_id` identifies the running session for stopping calls. See the commented example in `server/src/agent.py` for optional one-time agent provisioning and reuse.
 

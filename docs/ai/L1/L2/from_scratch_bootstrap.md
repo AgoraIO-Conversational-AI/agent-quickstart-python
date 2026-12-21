@@ -26,7 +26,7 @@ Why: provider schemas, SDK builder fields, token behavior, and RTM event details
 Implement these pieces in order:
 
 1. Create a bun workspace with `web` as a workspace member and root scripts that orchestrate backend, frontend, setup, doctor, verify, and clean tasks.
-2. Create `server/` with FastAPI, uvicorn, python-dotenv, and `agora-agents` in `server/requirements.txt`. This branch pins the v3 SDK by commit.
+2. Create `server/` with FastAPI, uvicorn, python-dotenv, and `agora-agents` in `server/requirements.txt`. Pin the v3 beta exactly: `agora-agents==3.0.0b1`.
 3. Add `server/.env.example` with `AGORA_APP_ID`, `AGORA_APP_CERTIFICATE`, and optional `PORT`.
 4. Implement `server/src/agent.py` with an `Agent` class that reads env once, constructs `AsyncAgora(app_id=..., app_certificate=...)`, builds `AgoraAgent` with managed `DeepgramSTT`, `OpenAI`, `MiniMaxTTS`, starts ephemeral sessions with `create_async_session`, stores sessions by the returned session ID (exposed as `agent_id`), and stops with `session.stop()` or, for sessions it did not start, `client.stop_agent(agent_id)`. Return stop failures to the caller.
 5. Implement `server/src/server.py` with `GET /get_config`, `POST /startAgent`, and `POST /stopAgent`; load `server/.env` relative to the source file.

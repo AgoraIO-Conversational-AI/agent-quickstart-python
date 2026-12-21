@@ -57,13 +57,11 @@ fastapi>=0.100.0
 uvicorn>=0.20.0
 requests>=2.31.0
 python-dotenv>=1.0.0
-agora-agents @ https://github.com/AgoraIO/agora-agents-python/archive/eb69970702bcab862a33248ead6d438df1a9963b.zip
+agora-agents==3.0.0b1
 socksio>=1.0.0
 ```
 
-`agora-agents` is pinned to the v3 SDK revision in `server/requirements.txt`, which includes `generate_client_token`.
-
-Replace the pin with `agora-agents==3.0.0b1`, the v3 beta, once it is published. The client needs no region: `area` is optional and defaults to global.
+`server/requirements.txt` pins `agora-agents==3.0.0b1`, the v3 beta, which includes `generate_client_token`. The client needs no region: `area` is optional and defaults to global.
 
 ## Quick Commands
 

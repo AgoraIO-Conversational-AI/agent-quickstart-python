@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "FastAPI backend for the Agora Studio API demo"
 requires-python = ">=3.11"
 dependencies = [
-  "agora-agents @ git+https://github.com/AgoraIO/agora-agents-python.git@eb69970702bcab862a33248ead6d438df1a9963b",
+  "agora-agents==3.0.0b1",
   "fastapi>=0.116,<1",
   "httpx>=0.28,<1",
   "phonenumbers>=9.0,<10",

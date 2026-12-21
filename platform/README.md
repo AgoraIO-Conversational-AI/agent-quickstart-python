@@ -5,8 +5,8 @@ Run the commands below from `platform/`. For the browser voice agent, see the [R
 A standalone web application for managing Agora Conversational AI v3
 resources and testing outbound voice agents.
 
-> `server/pyproject.toml` pins the `agora-agents` SDK to a commit. Replace the
-> pin with `agora-agents==3.0.0b1`, the v3 beta, once it is published.
+> `server/pyproject.toml` pins `agora-agents==3.0.0b1`, the Agora Agents Python
+> SDK v3 beta.
 
 The frontend is React 19 with Vite, TypeScript, Tailwind CSS, and
 TanStack Router. The backend is Python 3.11+ with FastAPI and the
