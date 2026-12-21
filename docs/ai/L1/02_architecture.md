@@ -77,7 +77,7 @@ If `AGENT_BACKEND_URL` is unset/empty, **no rewrites register** — the client c
 | ----- | ------------ | -------------------------------------------------------------------------- |
 | STT   | `DeepgramSTT`| `model="nova-3"`, `language="en"`                                           |
 | LLM   | `OpenAI`     | `model="gpt-4o-mini"`, greeting/failure overrides, history settings        |
-| TTS   | `MiniMaxTTS` | `model="speech_2_6_turbo"`, `voice_id="English_captivating_female1"`        |
+| TTS   | `MiniMaxTTS` | `model="speech-2.6-turbo"`, `voice_id="English_captivating_female1"`        |
 | VAD   | Agora        | Tunable `turn_detection` dict with start/end mode and timing thresholds    |
 
 Session options: `idle_timeout=30`, `max_duration=3600`, `audio_scenario="chorus"`, string `agent_uid` and `remote_uids=[user_uid]`. There are no `advanced_features` or `parameters` (v3 rejects `enable_rtm`, `enable_tools`, `data_channel`, `enable_error_message`, and `enable_metrics`) and no `expires_in` (the ephemeral path rejects it). RTM is the only data channel in v3 and is always on; there are no RTC data streams.

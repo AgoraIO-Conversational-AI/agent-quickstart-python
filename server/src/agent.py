@@ -64,7 +64,7 @@ class Agent:
             top_p=0.95,
         )
         stt = DeepgramSTT(model="nova-3", language="en")
-        tts = MiniMaxTTS(model="speech_2_6_turbo", voice_id="English_captivating_female1")
+        tts = MiniMaxTTS(model="speech-2.6-turbo", voice_id="English_captivating_female1")
 
         return AgoraAgent(
             client=self.client,

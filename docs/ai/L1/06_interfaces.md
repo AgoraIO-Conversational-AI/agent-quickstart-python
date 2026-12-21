@@ -72,7 +72,7 @@ agora_agent = (
     AgoraAgent(...)
     .with_stt(DeepgramSTT(model="nova-3", language="en"))
     .with_llm(OpenAI(model="gpt-4o-mini", ...))
-    .with_tts(MiniMaxTTS(model="speech_2_6_turbo",
+    .with_tts(MiniMaxTTS(model="speech-2.6-turbo",
                           voice_id="English_captivating_female1"))
 )
 

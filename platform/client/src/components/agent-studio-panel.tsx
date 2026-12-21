@@ -1,4 +1,4 @@
-import { buildProviderParams, defaultProviderValues, ProviderConfigFields, providerValuesFromParams, type ProviderConfigValues } from "@/components/provider-config-fields";
+import { buildProviderParams, credentialFieldName, defaultProviderValues, ProviderConfigFields, providerValuesFromParams, type ProviderConfigValues } from "@/components/provider-config-fields";
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -125,11 +125,13 @@ function secretReferences(sets: SecretSetSummary[]): string[] {
 }
 
 function credentialFromChoice(
+  kind: ProviderKind,
+  vendor: string,
   choice: string,
 ): Record<string, unknown> | undefined {
   if (choice === KEEP_CREDENTIAL) return undefined;
   if (choice === MANAGED_CREDENTIAL) return { mode: "managed" };
-  return { mode: "byok", fields: { api_key: choice } };
+  return { mode: "byok", fields: { [credentialFieldName(kind, vendor)]: choice } };
 }
 
 function choiceFromCredential(value: unknown): string {
@@ -184,7 +186,7 @@ const LLM_VENDORS = alphabetizeProviders([
   { value: "custom", label: "Custom · OpenAI compatible" },
   { value: "dify", label: "Dify" },
   { value: "gemini", label: "Google Gemini" },
-  { value: "google", label: "Google Vertex AI" },
+  { value: "vertexai", label: "Google Vertex AI" },
   { value: "groq", label: "Groq" },
   { value: "openai", label: "OpenAI" },
   { value: "xai", label: "xAI · Grok" },
@@ -193,7 +195,7 @@ const LLM_VENDORS = alphabetizeProviders([
 const LLM_STYLES: Record<string, string> = {
   azure: "openai",
   gemini: "gemini",
-  google: "gemini",
+  vertexai: "gemini",
   anthropic: "anthropic",
   amazon: "bedrock",
   dify: "dify",
@@ -206,6 +208,7 @@ const TTS_VENDORS = alphabetizeProviders([
   { value: "deepgram", label: "Deepgram" },
   { value: "elevenlabs", label: "ElevenLabs" },
   { value: "fishaudio", label: "Fish Audio" },
+  { value: "generic_http", label: "Generic HTTP · OpenAI compatible" },
   { value: "google", label: "Google" },
   { value: "microsoft", label: "Microsoft Azure" },
   { value: "minimax", label: "MiniMax" },
@@ -898,7 +901,9 @@ export function AgentStudioPanel({
     };
     for (const [key, value] of Object.entries(llmConfig)) {
       if (key === "params") continue;
-      if (key === "url" || key === "model") {
+      if (key === "url" && llmCredential === MANAGED_CREDENTIAL) {
+        continue;
+      } else if (key === "url" || key === "model") {
         llm[key] = value;
       } else if (key === "headers") {
         llm.headers = parseProviderParams(String(value), "LLM headers");
@@ -909,12 +914,20 @@ export function AgentStudioPanel({
     if (Object.keys(llmParams).length > 0) llm.params = llmParams;
 
     const withCredential = (
+      kind: ProviderKind,
+      vendor: string,
       config: Record<string, unknown>,
       choice: string,
     ) => {
-      const credential = credentialFromChoice(choice);
+      const credential = credentialFromChoice(kind, vendor, choice);
       return credential ? { ...config, credential } : config;
     };
+
+    const { url: genericTtsUrl, ...genericTtsParams } = ttsParams;
+    const ttsConfig =
+      ttsVendor === "generic_http"
+        ? { vendor: ttsVendor, url: genericTtsUrl, params: genericTtsParams }
+        : { vendor: ttsVendor, params: ttsParams };
 
     const greeting = greetingMessage.trim();
     return {
@@ -937,6 +950,8 @@ export function AgentStudioPanel({
                   : {}),
               }
             : withCredential(
+                "asr",
+                asrVendor,
                 {
                   vendor: asrVendor,
                   language: asrLanguage.trim(),
@@ -944,11 +959,8 @@ export function AgentStudioPanel({
                 },
                 asrCredential,
               ),
-        llm: withCredential(llm, llmCredential),
-        tts: withCredential(
-          { vendor: ttsVendor, params: ttsParams },
-          ttsCredential,
-        ),
+        llm: withCredential("llm", llmVendor, llm, llmCredential),
+        tts: withCredential("tts", ttsVendor, ttsConfig, ttsCredential),
         turn_detection: {
           start_of_speech: { type: "vad", prefix_padding_ms: 800 },
           end_of_speech: { type: "vad", silence_duration_ms: 480 },
