@@ -295,6 +295,10 @@ List routes pass through only `limit`, `cursor`, `order`, and for sessions
 - The SDKs save the LLM model as `pipeline.llm.model`, and this editor saves it in
   `pipeline.llm.params.model`. The editor reads both and changes the one the agent
   already uses.
+- **Changing to a provider with your own key** can take two updates: the agent
+  moves to an Agora managed provider for a moment, then to the one you chose. If
+  the second update fails, the form tells you so that you can fix it and save
+  again.
 - **ARES** speech recognition accepts up to 128 optional keywords, sent in
   `pipeline.asr.params.keywords`. ARES always stays Agora managed.
 - Creating a secret set or a campaign sends an `Idempotency-Key` header, so a
