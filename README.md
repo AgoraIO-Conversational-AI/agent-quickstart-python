@@ -6,6 +6,15 @@
 
 Build a production-style voice agent with a Next.js web client and Python FastAPI backend. This quickstart includes live transcript, agent visualizer ([Agent UIKit](https://agoraio-conversational-ai.github.io/agent-uikit/)), and managed STT/LLM/TTS defaults.
 
+> **This is the v2 quickstart.** It uses Agents SDK v2 and still receives fixes. For new projects, use v3 from the [`v3` branch](https://github.com/AgoraIO-Conversational-AI/agent-quickstart-python/tree/v3), which moves to `main` when v3 is released.
+>
+> While projects move to v3, `v2` is this repository's default branch. A plain `git clone`, or an Agora CLI command without `--ref`, gets v2. To get v3:
+>
+> ```bash
+> agora quickstart create my-app --template python --ref v3 --project <your-project>
+> git clone --branch v3 https://github.com/AgoraIO-Conversational-AI/agent-quickstart-python.git
+> ```
+
 ## Prerequisites
 
 - [Python 3.10+](https://www.python.org/)
@@ -23,10 +32,10 @@ Install the CLI (skip if already installed), scaffold the Python quickstart, ins
    agora login
    ```
 
-2. **Scaffold and run** (replace `my-python-demo` with your own project name):
+2. **Scaffold and run** (replace `my-python-demo` with a folder name and `<your-project>` with your Agora project name or ID):
 
    ```bash
-   agora init my-python-demo --template python
+   agora quickstart create my-python-demo --template python --ref v2 --project <your-project>
    cd my-python-demo
    bun run setup
    bun run dev
@@ -41,7 +50,7 @@ If the agent does not join or transcripts do not appear, run **`agora project do
 Use this path if you already cloned **this** repo:
 
 ```bash
-git clone https://github.com/AgoraIO-Conversational-AI/agent-quickstart-python.git
+git clone --branch v2 https://github.com/AgoraIO-Conversational-AI/agent-quickstart-python.git
 cd agent-quickstart-python
 agora login
 agora project use <your-project>
