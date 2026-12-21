@@ -33,7 +33,10 @@ export type SessionAnalysis = {
 export type SessionDetail = {
   agent_session_id: string;
   agent_name?: string;
-  start_ts?: number;
+  agent_id?: string | null;
+  labels?: Record<string, string>;
+  create_ts?: number;
+  start_ts?: number | null;
   stop_ts?: number | null;
   status?: SessionStatus | string;
   message?: string | null;
@@ -103,7 +106,11 @@ export function formatTimestamp(value?: number | null): string {
   });
 }
 
-export function sessionIsFinal(status?: string): boolean {
-  const state = status?.toLowerCase();
-  return state === "stopped" || state === "failed";
-}
+export {
+  canSpeak,
+  failureText,
+  sessionIsFinal,
+  sessionMatchesAgent,
+  SPEAK_MAX_BYTES,
+  utf8ByteLength,
+} from "./session-state.mjs";

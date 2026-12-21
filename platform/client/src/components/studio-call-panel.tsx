@@ -12,13 +12,16 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import {
+  canSpeak,
+  failureText,
   formatTimestamp,
   sessionIsFinal,
+  SPEAK_MAX_BYTES,
+  utf8ByteLength,
   v3Fetch,
   type SessionAnalysis,
   type SessionDetail,
 } from "@/components/v3-api";
-import { SPEAK_MAX_BYTES, utf8ByteLength } from "@/lib/v3-contract";
 
 type SessionAction = "speak" | "interrupt" | "stop";
 
@@ -92,6 +95,7 @@ export function StudioCallPanel({
   useEffect(() => {
     let cancelled = false;
     let timer: number | undefined;
+    let analysisPolls = 0;
 
     async function poll() {
       try {
@@ -103,10 +107,8 @@ export function StudioCallPanel({
         setError(null);
         const final = sessionIsFinal(next.status);
         onCompleteChange?.(final);
-        // Keep polling after the call ends until post-call analysis settles.
-        const analysisPending =
-          !next.analysis || next.analysis.status === "pending";
-        if (!final || analysisPending) {
+        // Analysis is optional. Give explicitly pending extraction one minute.
+        if (!final || (next.analysis?.status === "pending" && analysisPolls++ < 15)) {
           timer = window.setTimeout(poll, final ? 4000 : 2000);
         }
       } catch (pollError) {
@@ -129,7 +131,6 @@ export function StudioCallPanel({
   const status = (detail?.status || "starting").toLowerCase();
   const canEnd = Boolean(detail) && !final && status !== "stopping" && !endRequested;
   const speakBytes = utf8ByteLength(speakText);
-  const canSpeak = action === null && speakText.trim() !== "" && speakBytes <= SPEAK_MAX_BYTES;
 
   async function runAction(name: SessionAction, body?: Record<string, unknown>) {
     setAction(name);
@@ -155,8 +156,7 @@ export function StudioCallPanel({
 
   function submitSpeak(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canSpeak) return;
-    void runAction("speak", { text: speakText, if_busy: "queue" });
+    if (action === null && canSpeak(speakText)) void runAction("speak", { text: speakText, if_busy: "queue" });
   }
 
   return (
@@ -198,8 +198,7 @@ export function StudioCallPanel({
           {detail?.message && <span className="sm:col-span-2">Message: {detail.message}</span>}
           {detail?.failure && (
             <span className="text-red-400 sm:col-span-2">
-              Failure: {detail.failure.message} ({detail.failure.code}
-              {detail.failure.provider ? `, ${detail.failure.provider}` : ""})
+              Failure: {failureText(detail.failure)}
             </span>
           )}
         </div>
@@ -224,7 +223,7 @@ export function StudioCallPanel({
                 aria-label="Text for the agent to say"
                 aria-invalid={speakBytes > SPEAK_MAX_BYTES}
               />
-              <Button type="submit" size="sm" disabled={!canSpeak}>
+              <Button type="submit" size="sm" disabled={action !== null || !canSpeak(speakText)}>
                 {action === "speak" ? <Loader2 className="animate-spin" /> : <Megaphone />} Speak
               </Button>
               <Button
