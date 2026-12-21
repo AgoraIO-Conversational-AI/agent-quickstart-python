@@ -204,7 +204,7 @@ export function StudioCallPanel({
           )}
         </div>
         {error && <p className="text-amber-400 text-xs">{error} Retrying...</p>}
-        {notice && (notice.kind === "error" || !final) && (
+        {notice && !(final && notice.text === ACTION_TEXT.stop.done) && (
           <p
             role={notice.kind === "error" ? "alert" : "status"}
             className={notice.kind === "error" ? "text-red-400 text-xs" : "text-muted-foreground text-xs"}
