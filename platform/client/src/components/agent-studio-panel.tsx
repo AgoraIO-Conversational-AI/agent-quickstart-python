@@ -35,6 +35,12 @@ import { Label } from "@/components/ui/label";
 import { isValidPhoneNumber, PhoneField } from "@/components/phone-field";
 import { Textarea } from "@/components/ui/textarea";
 import { formatTimestamp, v3Fetch, v3ListAll } from "@/components/v3-api";
+import {
+  campaignContactsFromText,
+  isRecord,
+  mergePatch,
+  type CampaignContact,
+} from "@/lib/v3-contract";
 import { cn } from "@/lib/utils";
 
 type AgentSummary = {
@@ -98,89 +104,6 @@ type Notice = {
   placement?: "top" | "bottom";
 } | null;
 
-type CampaignContact = {
-  phone: string;
-  values?: Record<string, string>;
-};
-
-function parseCsvRows(value: string): string[][] {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let field = "";
-  let quoted = false;
-
-  for (let index = 0; index < value.length; index += 1) {
-    const character = value[index];
-    if (character === '"') {
-      if (quoted && value[index + 1] === '"') {
-        field += '"';
-        index += 1;
-      } else {
-        quoted = !quoted;
-      }
-    } else if (character === "," && !quoted) {
-      row.push(field.trim());
-      field = "";
-    } else if ((character === "\n" || character === "\r") && !quoted) {
-      if (character === "\r" && value[index + 1] === "\n") index += 1;
-      row.push(field.trim());
-      if (row.some(Boolean)) rows.push(row);
-      row = [];
-      field = "";
-    } else {
-      field += character;
-    }
-  }
-
-  row.push(field.trim());
-  if (row.some(Boolean)) rows.push(row);
-  return rows;
-}
-
-function campaignContactsFromText(value: string): CampaignContact[] {
-  const rows = parseCsvRows(value);
-  if (rows.length === 0) return [];
-
-  const headers = rows[0].map((header) =>
-    header.replace(/^\uFEFF/, "").trim(),
-  );
-  const normalizedHeaders = headers.map((header) => header.toLowerCase());
-  const phoneIndex = normalizedHeaders.indexOf("phone_number");
-
-  if (phoneIndex >= 0) {
-    return rows.slice(1).map((values, index) => {
-      const phone = values[phoneIndex]?.trim() || "";
-      if (!isValidPhoneNumber(phone)) {
-        throw new Error(`CSV row ${index + 2} has an invalid phone_number.`);
-      }
-      // Extra columns become per-contact values for the agent's declared variables.
-      const contactValues = Object.fromEntries(
-        headers.flatMap((header, columnIndex) => {
-          const cell = values[columnIndex]?.trim();
-          return header && cell && columnIndex !== phoneIndex
-            ? [[normalizedHeaders[columnIndex], cell]]
-            : [];
-        }),
-      );
-      return Object.keys(contactValues).length > 0
-        ? { phone, values: contactValues }
-        : { phone };
-    });
-  }
-
-  return rows.map((values, index) => {
-    const first = values[0]?.trim() || "";
-    const second = values[1]?.trim() || "";
-    const phone = isValidPhoneNumber(second) ? second : first;
-    if (!isValidPhoneNumber(phone)) {
-      throw new Error(`Recipient row ${index + 1} has an invalid phone number.`);
-    }
-    return phone === second && first
-      ? { phone, values: { contact_name: first } }
-      : { phone };
-  });
-}
-
 type ProviderKind = "asr" | "llm" | "tts";
 
 // A provider credential choice is "managed", "keep" (an existing write-only BYOK
@@ -213,30 +136,6 @@ function choiceFromCredential(value: unknown): string {
   return nestedString(value, ["mode"]) === "byok"
     ? KEEP_CREDENTIAL
     : MANAGED_CREDENTIAL;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-// JSON merge patch from the loaded agent to the edited one: keys that were
-// removed become null. Write-only credentials are never cleared implicitly.
-function mergePatch(
-  previous: unknown,
-  next: Record<string, unknown>,
-): Record<string, unknown> {
-  const patch: Record<string, unknown> = { ...next };
-  if (!isRecord(previous)) return patch;
-  for (const [key, value] of Object.entries(previous)) {
-    if (key === "credential") continue;
-    const nextValue = next[key];
-    if (!(key in next)) {
-      if (value !== null && value !== undefined) patch[key] = null;
-    } else if (isRecord(value) && isRecord(nextValue)) {
-      patch[key] = mergePatch(value, nextValue);
-    }
-  }
-  return patch;
 }
 
 const DEFAULT_VARIABLES = {
@@ -308,7 +207,6 @@ const TTS_VENDORS = alphabetizeProviders([
   { value: "elevenlabs", label: "ElevenLabs" },
   { value: "fishaudio", label: "Fish Audio" },
   { value: "google", label: "Google" },
-  { value: "humeai", label: "Hume AI" },
   { value: "microsoft", label: "Microsoft Azure" },
   { value: "minimax", label: "MiniMax" },
   { value: "murf", label: "Murf" },
@@ -1032,6 +930,11 @@ export function AgentStudioPanel({
                 vendor: "ares",
                 language: asrLanguage.trim(),
                 credential: { mode: "managed" },
+                // GA ARES accepts hotword `keywords` in params.
+                ...(Array.isArray(documentedAsrParams.keywords) &&
+                documentedAsrParams.keywords.length > 0
+                  ? { params: { keywords: documentedAsrParams.keywords } }
+                  : {}),
               }
             : withCredential(
                 {
@@ -2076,14 +1979,23 @@ export function AgentStudioPanel({
                   const moduleControl =
                     type === "asr" ? (
                       asrVendor === "ares" ? (
-                        <div className="max-w-sm space-y-2">
-                          <Label htmlFor="asrLanguage">Language</Label>
-                          <Input
-                            id="asrLanguage"
-                            value={asrLanguage}
-                            onChange={(event) => setAsrLanguage(event.target.value)}
-                            placeholder="en-US"
-                            required
+                        <div className="space-y-4">
+                          <div className="max-w-sm space-y-2">
+                            <Label htmlFor="asrLanguage">Language</Label>
+                            <Input
+                              id="asrLanguage"
+                              value={asrLanguage}
+                              onChange={(event) => setAsrLanguage(event.target.value)}
+                              placeholder="en-US"
+                              required
+                            />
+                          </div>
+                          <ProviderConfigFields
+                            kind="asr"
+                            vendor="ares"
+                            values={asrProviderValues}
+                            onChange={setAsrProviderValues}
+                            section="settings"
                           />
                         </div>
                       ) : (
@@ -2491,7 +2403,7 @@ export function AgentStudioPanel({
                 required
               />
               <p className="text-muted-foreground text-xs">
-                Enter one E.164 number per line, use name,number, or upload a CSV with a phone_number column. Additional columns become contact values for the agent&apos;s declared variables.
+                Enter one E.164 number or SIP user per line, use name,number, or upload a CSV with a phone_number column. Additional columns become contact values for the agent&apos;s declared variables.
               </p>
             </div>
             <div className="space-y-4 rounded-xl border border-border bg-muted/15 p-4">

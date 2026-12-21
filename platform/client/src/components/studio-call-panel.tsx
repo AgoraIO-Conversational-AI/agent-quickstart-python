@@ -12,6 +12,7 @@ import {
 import {
   formatTimestamp,
   sessionIsFinal,
+  sessionStatus,
   v3Fetch,
   type SessionAnalysis,
   type SessionDetail,
@@ -125,7 +126,7 @@ export function StudioCallPanel({
             </CardDescription>
           </div>
           <Badge variant={final ? "muted" : "success"} className="capitalize">
-            {(detail?.status || "STARTING").toLowerCase()}
+            {sessionStatus(detail?.status) || "starting"}
           </Badge>
         </div>
       </CardHeader>
@@ -134,7 +135,12 @@ export function StudioCallPanel({
           <span>Session: <code className="text-foreground">{agentSessionId}</code></span>
           {detail?.start_ts != null && <span>Started: {formatTimestamp(detail.start_ts)}</span>}
           {detail?.stop_ts != null && <span>Stopped: {formatTimestamp(detail.stop_ts)}</span>}
-          {detail?.message && <span className="sm:col-span-2">Message: {detail.message}</span>}
+          {detail?.failure && (
+            <span className="sm:col-span-2">
+              Failure: {detail.failure.message} ({detail.failure.code}
+              {detail.failure.provider ? `, ${detail.failure.provider}` : ""})
+            </span>
+          )}
         </div>
         {error && <p className="text-amber-400 text-xs">{error} Retrying...</p>}
         {!detail && !error ? (

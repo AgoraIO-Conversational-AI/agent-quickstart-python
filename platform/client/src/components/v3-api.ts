@@ -6,13 +6,22 @@ export type V3List<T> = {
   next_cursor?: string | null;
 };
 
+/** GA session statuses are lowercase. */
 export type SessionStatus =
-  | "IDLE"
-  | "STARTING"
-  | "RUNNING"
-  | "STOPPING"
-  | "STOPPED"
-  | "FAILED";
+  | "idle"
+  | "starting"
+  | "running"
+  | "stopping"
+  | "stopped"
+  | "failed";
+
+/** Structured reason a GA session failed. */
+export type SessionFailure = {
+  code: string;
+  message: string;
+  provider?: string;
+  ts: number;
+};
 
 export type SessionAnalysis = {
   status?: "pending" | "completed" | "failed" | "skipped";
@@ -22,13 +31,17 @@ export type SessionAnalysis = {
   error?: string | null;
 };
 
+/** The unified GA `Session` (summary rows carry only id, status and timestamps). */
 export type SessionDetail = {
   agent_session_id: string;
   agent_name?: string;
-  start_ts?: number;
+  agent_id?: string | null;
+  create_ts?: number;
+  start_ts?: number | null;
   stop_ts?: number | null;
   status?: SessionStatus | string;
-  message?: string | null;
+  labels?: Record<string, string>;
+  failure?: SessionFailure | null;
   analysis?: SessionAnalysis | null;
 };
 
@@ -90,6 +103,11 @@ export function formatTimestamp(value?: number | null): string {
   });
 }
 
-export function sessionIsFinal(status?: string): boolean {
-  return status === "STOPPED" || status === "FAILED";
+export function sessionStatus(status?: string | null): string {
+  return (status || "").toLowerCase();
+}
+
+export function sessionIsFinal(status?: string | null): boolean {
+  const normalized = sessionStatus(status);
+  return normalized === "stopped" || normalized === "failed";
 }

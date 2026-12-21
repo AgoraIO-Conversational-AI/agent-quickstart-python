@@ -469,6 +469,7 @@ export default function Home() {
               </Card>
             )}
             <StudioCallHistory
+              agentId={selectedAgentId}
               agentName={selectedAgentName}
               refreshKey={
                 outcome.status === "success"

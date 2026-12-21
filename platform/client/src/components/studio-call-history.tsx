@@ -16,16 +16,22 @@ import {
   formatTimestamp,
   listItems,
   sessionIsFinal,
+  sessionStatus,
   v3Fetch,
   type SessionDetail,
 } from "@/components/v3-api";
 import { cn } from "@/lib/utils";
 
 export function StudioCallHistory({
+  agentId,
   agentName,
   refreshKey,
 }: {
-  /** Session lists have no agent filter, so sessions are matched by agent name. */
+  /**
+   * Session lists have no agent filter. GA session details carry `agent_id`, so
+   * sessions are matched by ID, falling back to the agent name when it is absent.
+   */
+  agentId: string;
   agentName: string;
   refreshKey?: string;
 }) {
@@ -37,7 +43,7 @@ export function StudioCallHistory({
 
   const loadSessions = useCallback(async () => {
     const requestId = ++requestRef.current;
-    if (!agentName) {
+    if (!agentId && !agentName) {
       setSessions([]);
       setError(null);
       return;
@@ -46,9 +52,9 @@ export function StudioCallHistory({
     setError(null);
     try {
       const page = await v3Fetch(
-        "sessions?status=RUNNING,STOPPED,FAILED&limit=20",
+        "sessions?status=running,stopping,stopped,failed&limit=20",
       );
-      // List items carry only id/status/start time; load details for name + analysis.
+      // List items carry only id/status/timestamps; load details for agent + analysis.
       const summaries = listItems<SessionDetail>(page);
       const details = await Promise.all(
         summaries.map((summary) =>
@@ -58,8 +64,15 @@ export function StudioCallHistory({
         ),
       );
       const next = details
-        .filter((session) => session.agent_name === agentName)
-        .sort((a, b) => (b.start_ts || 0) - (a.start_ts || 0));
+        .filter((session) =>
+          session.agent_id
+            ? session.agent_id === agentId
+            : Boolean(agentName) && session.agent_name === agentName,
+        )
+        .sort(
+          (a, b) =>
+            (b.start_ts ?? b.create_ts ?? 0) - (a.start_ts ?? a.create_ts ?? 0),
+        );
       if (requestRef.current === requestId) setSessions(next);
     } catch (loadError) {
       if (requestRef.current === requestId) {
@@ -70,7 +83,7 @@ export function StudioCallHistory({
     } finally {
       if (requestRef.current === requestId) setLoading(false);
     }
-  }, [agentName]);
+  }, [agentId, agentName]);
 
   useEffect(() => {
     void loadSessions();
@@ -83,7 +96,7 @@ export function StudioCallHistory({
           <div>
             <CardTitle className="text-lg">Session history</CardTitle>
             <CardDescription>
-              Recent sessions for the selected agent, matched by agent name.
+              Recent sessions for the selected agent.
             </CardDescription>
           </div>
           <Button
@@ -91,7 +104,7 @@ export function StudioCallHistory({
             variant="outline"
             size="sm"
             onClick={() => void loadSessions()}
-            disabled={loading || !agentName}
+            disabled={loading || (!agentId && !agentName)}
           >
             {loading ? <Loader2 className="animate-spin" /> : <RefreshCw />}
             Refresh
@@ -118,7 +131,7 @@ export function StudioCallHistory({
         ) : (
           <div className="space-y-3">
             {sessions.map((session) => {
-              const status = (session.status || "unknown").toLowerCase();
+              const status = sessionStatus(session.status) || "unknown";
               const final = sessionIsFinal(session.status);
               const expanded = expandedId === session.agent_session_id;
               return (
@@ -132,13 +145,15 @@ export function StudioCallHistory({
                         {session.agent_session_id}
                       </p>
                       <p className="text-muted-foreground mt-1 text-xs">
-                        {formatTimestamp(session.start_ts)}
+                        {formatTimestamp(session.start_ts ?? session.create_ts)}
                         {session.stop_ts != null && session.start_ts != null
                           ? ` · ${Math.max(0, Math.round((session.stop_ts - session.start_ts) / (session.start_ts > 10_000_000_000 ? 1000 : 1)))}s`
                           : ""}
                       </p>
-                      {session.message && (
-                        <p className="text-muted-foreground mt-1 text-xs">{session.message}</p>
+                      {session.failure && (
+                        <p className="text-muted-foreground mt-1 text-xs">
+                          {session.failure.message} ({session.failure.code})
+                        </p>
                       )}
                     </div>
                     <Badge
