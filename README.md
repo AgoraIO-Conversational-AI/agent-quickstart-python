@@ -7,8 +7,6 @@
 Build a production-style voice agent with a Next.js web client and Python FastAPI backend. This quickstart includes live transcript, agent visualizer ([Agent UIKit](https://agoraio-conversational-ai.github.io/agent-uikit/)), and managed STT/LLM/TTS defaults.
 
 > **This is the v2 quickstart.** It uses [Agents SDK v2](https://github.com/AgoraIO/agora-agents-python/tree/release/v2.x) and still receives fixes. For v3, use the [`v3` branch](https://github.com/AgoraIO-Conversational-AI/agent-quickstart-python/tree/v3) until it moves to `main`.
->
-> The sample uses `Area.US` and global providers. It isn't set up for `Area.CN`.
 
 ## Prerequisites
 
