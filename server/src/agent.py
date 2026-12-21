@@ -22,6 +22,10 @@ If you do not know a specific fact about Agora, say so plainly and suggest check
 
 DEFAULT_GREETING = "Hi there! I'm Ada, your virtual assistant from Agora. How can I help?"
 
+# Limits of the v3 API for RTC sessions.
+MAX_CHANNEL_NAME_BYTES = 64
+MAX_RTC_UID = 2147483647
+
 
 class Agent:
     """
@@ -83,10 +87,14 @@ class Agent:
         """Start agent with the same default vendor chain as the Next.js quickstart."""
         if not channel_name or not str(channel_name).strip():
             raise ValueError("channel_name is required and cannot be empty")
+        if len(str(channel_name).encode("utf-8")) > MAX_CHANNEL_NAME_BYTES:
+            raise ValueError(f"channel_name must be at most {MAX_CHANNEL_NAME_BYTES} bytes")
         if agent_uid <= 0:
             raise ValueError("agent_uid is required and cannot be empty")
         if user_uid <= 0:
             raise ValueError("user_uid is required and cannot be empty")
+        if agent_uid > MAX_RTC_UID or user_uid > MAX_RTC_UID:
+            raise ValueError(f"agent_uid and user_uid must be at most {MAX_RTC_UID}")
 
         session = self.configuration().create_async_session(
             channel=channel_name,

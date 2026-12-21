@@ -80,6 +80,41 @@ def test_start_validates_arguments(fake_env, monkeypatch):
         asyncio.run(instance.start(channel_name="c", agent_uid=0, user_uid=2))
 
 
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"channel_name": "c" * 65, "agent_uid": 1, "user_uid": 2},
+        {"channel_name": "\u00e9" * 33, "agent_uid": 1, "user_uid": 2},  # 66 UTF-8 bytes
+        {"channel_name": "c", "agent_uid": 2147483648, "user_uid": 2},
+        {"channel_name": "c", "agent_uid": 1, "user_uid": 2147483648},
+    ],
+)
+def test_start_rejects_values_beyond_rtc_limits(fake_env, monkeypatch, kwargs):
+    agent = _fresh_agent_module()
+    from agora_agent.agentkit import Agent as AgoraAgent
+
+    created = []
+    monkeypatch.setattr(AgoraAgent, "create_async_session", lambda self, **k: created.append(k))
+    with pytest.raises(ValueError):
+        asyncio.run(agent.Agent().start(**kwargs))
+    assert created == []
+
+
+def test_start_accepts_rtc_limits(fake_env, monkeypatch):
+    agent = _fresh_agent_module()
+    from agora_agent.agentkit import Agent as AgoraAgent
+
+    class FakeSession:
+        async def start(self):
+            return "session-max"
+
+    monkeypatch.setattr(AgoraAgent, "create_async_session", lambda self, **k: FakeSession())
+    result = asyncio.run(
+        agent.Agent().start(channel_name="c" * 64, agent_uid=2147483647, user_uid=2147483647)
+    )
+    assert result["agent_id"] == "session-max"
+
+
 def _mock_api(monkeypatch, stop_response):
     """Answer the SDK's HTTP requests; ``stop_response`` is (status_code, body) and can be replaced."""
     import httpx

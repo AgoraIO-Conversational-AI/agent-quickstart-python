@@ -138,6 +138,8 @@ curl -X POST http://localhost:8000/stopAgent \
 
 `/get_config` issues one-hour RTC + RTM client tokens with `generate_client_token`. They carry no ConvoAI service, so they cannot call the Conversational AI REST API; ConvoAI-service credentials stay server-side in the SDK. The web client renews both before expiry, matching the reference Next.js session model.
 
+The v3 API limits channel names to 64 bytes and integer UIDs to `2147483647`. `/get_config` and `/startAgent` return `400` for anything larger.
+
 `/startAgent` takes `channelName`, `rtcUid`, and `userUid`; the session sets `idle_timeout=30`, `max_duration=3600`, and `audio_scenario="chorus"`. RTM is the only data channel in v3 and is always on, so transcripts and agent state arrive over RTM; agent metrics and error events are not delivered on v3 sessions. `/stopAgent` stops the session through the SDK and treats a session that has already ended as success. Any other failure is logged and returned.
 
 The repo-level `bun run verify:local:fastapi` check exercises this FastAPI app through the Next proxy path, but it swaps in a fake agent implementation so route wiring can be verified without depending on a live agent start.

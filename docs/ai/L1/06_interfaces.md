@@ -18,6 +18,8 @@ CORS middleware: `allow_origins=["*"]`, `allow_credentials=True`.
 
 `get_config` treats missing, zero, and negative UIDs as "generate a random user UID" and returns the generated value. This keeps the single RTC + RTM token usable for RTM, where `0` is not a valid login subject.
 
+The v3 API limits channel names to 64 bytes and integer UIDs to `2147483647`. `/get_config` and `/startAgent` return `400` for anything larger.
+
 ## Next.js Rewrites
 
 `web/next.config.ts` registers these only when `AGENT_BACKEND_URL` is set:
