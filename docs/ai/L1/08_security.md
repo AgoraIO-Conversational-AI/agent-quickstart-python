@@ -30,7 +30,7 @@ Mark `AGORA_APP_CERTIFICATE` as a sensitive secret in whichever host runs the Py
 
 - The client listens for `token-privilege-will-expire` on the RTC engine.
 - It calls `getConfig()` twice (RTC UID + stored UID) and renews each client.
-- If renewal fails, the next failure surfaces through RTC/RTM connection events. (`MESSAGE_ERROR` agent error events are not delivered on v3 preview sessions.)
+- If renewal fails, the next failure surfaces through RTC/RTM connection events. (`MESSAGE_ERROR` agent error events are not delivered on v3 sessions.)
 
 ## CORS
 

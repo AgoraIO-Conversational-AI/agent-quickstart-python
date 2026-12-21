@@ -28,7 +28,7 @@
 3. `ConversationComponent` mounts inside a dynamic `AgoraRTCProvider` (RTC client in `useRef` for StrictMode safety) and:
    - `useJoin` joins RTC.
    - `useLocalMicrophoneTrack` + `usePublish` start mic publishing.
-   - `AgoraVoiceAI.init({ rtcEngine, rtmEngine: rtmClient })` wires transcripts, state, metrics. (v3 sessions deliver transcripts and state over RTM; metrics and agent error events are not delivered in the v3 preview, so those UI listeners stay idle.)
+   - `AgoraVoiceAI.init({ rtcEngine, rtmEngine: rtmClient })` wires transcripts, state, metrics. (v3 sessions deliver transcripts and state over RTM; metrics and agent error events are not delivered on v3 sessions, so those UI listeners stay idle.)
    - `subscribeMessage(channel_name)` opens the toolkit's RTM channel.
 4. End: `stopAgent(agentId)` → `POST /api/stopAgent` → FastAPI stops the session (`agentId` carries the v3 session ID). `rtmClient.logout()` follows.
 5. Renewal: on RTC `token-privilege-will-expire`, the client fetches `getConfig()` twice (once for RTC uid, once for the stored `agoraData.uid`) and renews RTC + RTM separately.
@@ -67,9 +67,9 @@ If `AGENT_BACKEND_URL` is unset/empty, **no rewrites register** — the client c
 
 `server/src/agent.py`:
 
-- `Agent.__init__` builds one `AsyncAgora(area=Area.US, ...)` client.
+- `Agent.__init__` builds one `AsyncAgora(app_id=..., app_certificate=...)` client.
 - `Agent.start(channel_name, agent_uid, user_uid)` builds `AgoraAgent` and starts an ephemeral session with `create_async_session(...)`. `session.start()` returns the session ID, which is returned to the client as `agent_id`.
-- `Agent.stop(agent_id)` stops the in-memory session, or falls back to `client.sessions.stop(agent_session_id=...)`. 404 and 409 `TaskNotRunning`/`TaskConflict` count as already stopped.
+- `Agent.stop(agent_id)` calls `session.stop()`, or `client.stop_agent(agent_id)` for a session this process did not start. The SDK treats an ended or stopping session as success; other errors are logged and returned.
 
 ## Managed Agent Defaults (server/src/agent.py)
 
@@ -77,7 +77,7 @@ If `AGENT_BACKEND_URL` is unset/empty, **no rewrites register** — the client c
 | ----- | ------------ | -------------------------------------------------------------------------- |
 | STT   | `DeepgramSTT`| `model="nova-3"`, `language="en"`                                           |
 | LLM   | `OpenAI`     | `model="gpt-4o-mini"`, greeting/failure overrides, history settings        |
-| TTS   | `MiniMaxTTS` | `model="speech_2_6_turbo"`, `voice_id="English_captivating_female1"`        |
+| TTS   | `MiniMaxTTS` | `model="speech-2.6-turbo"`, `voice_id="English_captivating_female1"`        |
 | VAD   | Agora        | Tunable `turn_detection` dict with start/end mode and timing thresholds    |
 
 Session options: `idle_timeout=30`, `max_duration=3600`, `audio_scenario="chorus"`, string `agent_uid` and `remote_uids=[user_uid]`. There are no `advanced_features` or `parameters` (v3 rejects `enable_rtm`, `enable_tools`, `data_channel`, `enable_error_message`, and `enable_metrics`) and no `expires_in` (the ephemeral path rejects it). RTM is the only data channel in v3 and is always on; there are no RTC data streams.

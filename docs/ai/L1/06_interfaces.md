@@ -70,7 +70,7 @@ agora_agent = (
     AgoraAgent(...)
     .with_stt(DeepgramSTT(model="nova-3", language="en"))
     .with_llm(OpenAI(model="gpt-4o-mini", ...))
-    .with_tts(MiniMaxTTS(model="speech_2_6_turbo",
+    .with_tts(MiniMaxTTS(model="speech-2.6-turbo",
                           voice_id="English_captivating_female1"))
 )
 
@@ -85,11 +85,11 @@ session = agora_agent.create_async_session(
 agent_id = await session.start()  # v3 session ID
 ```
 
-The agent sets no `advanced_features` or `parameters` and no `expires_in`, which v3 rejects. Interrupt, speak, and think are not available on these sessions.
+The agent sets no `advanced_features` or `parameters` and no `expires_in`, which v3 rejects. The quickstart exposes no routes for the SDK session's `say()`, `inject()`, and `interrupt()`.
 
 ## RTM Event Shapes (Client-Side)
 
-`AgoraVoiceAI` emits the same toolkit events as the other quickstarts. On v3 sessions RTM is the only data channel and is always on; transcripts and agent state arrive over RTM, but agent metrics and error events are not delivered in this preview, so `AGENT_METRICS` and `MESSAGE_ERROR` listeners stay idle:
+`AgoraVoiceAI` emits the same toolkit events as the other quickstarts. On v3 sessions RTM is the only data channel and is always on; transcripts and agent state arrive over RTM, but agent metrics and error events are not delivered on v3 sessions, so `AGENT_METRICS` and `MESSAGE_ERROR` listeners stay idle:
 
 - `TRANSCRIPT_UPDATED` — `{ uid, text, status, timestamp }[]`
 - `AGENT_STATE_CHANGED` — `AgentState`

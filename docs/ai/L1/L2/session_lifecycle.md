@@ -46,7 +46,7 @@ ConversationComponent.tsx
                   MESSAGE_ERROR, MESSAGE_SAL_STATUS, AGENT_ERROR
 ```
 
-On v3 sessions RTM is the only data channel and is always on. Transcripts and agent state arrive over RTM; agent metrics and error events are not delivered in the v3 preview, so the `AGENT_METRICS` and `MESSAGE_ERROR` listeners (and the UI they feed) stay idle.
+On v3 sessions RTM is the only data channel and is always on. Transcripts and agent state arrive over RTM; agent metrics and error events are not delivered on v3 sessions, so the `AGENT_METRICS` and `MESSAGE_ERROR` listeners (and the UI they feed) stay idle.
 
 ## Why `getConfig` and `startAgent` Run in Parallel
 
@@ -91,7 +91,7 @@ Why two `getConfig` calls?
 `stopConversation()` does:
 
 1. Pause publishing (`track.setEnabled(false)`).
-2. Call `stopAgent(agoraData.agentId)` if there is one (`agentId` is the v3 session ID). The handler tolerates `400`/`404` because the user may double-tap end; the backend also treats an already-stopped session (Agora 404, or 409 `TaskNotRunning`/`TaskConflict`) as success.
+2. Call `stopAgent(agoraData.agentId)` if there is one (`agentId` is the v3 session ID). Stopping a session that has already ended succeeds, so a double tap is safe. If the stop fails, the error appears on the pre-call card and cleanup continues.
 3. Call `rtmClient.logout()`.
 4. Reset state (`setAgoraData(null)`, `setRtmClient(null)`).
 

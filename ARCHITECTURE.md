@@ -52,8 +52,8 @@ User audio → RTC
 
 ```
 Frontend: POST /api/stopAgent { agentId }
-  → Stop session directly or through the stateless v3 session stop (already stopped counts as success)
-  → Client cleans up RTC and RTM state
+  → Stop the session through the SDK (already ended counts as success; other failures return an error)
+  → Client cleans up RTC and RTM state, and shows a failed stop
 ```
 
 ## API Endpoints

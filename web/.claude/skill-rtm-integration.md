@@ -80,8 +80,8 @@ await rtmClient.logout()
 | `user.transcription` | User speech-to-text |
 | `assistant.transcription` | Agent response text |
 | `message.interrupt` | Interrupt message |
-| `message.metrics` | Performance metrics (not delivered on v3 preview sessions) |
-| `message.error` | Error message (not delivered on v3 preview sessions) |
+| `message.metrics` | Performance metrics (not delivered on v3 sessions) |
+| `message.error` | Error message (not delivered on v3 sessions) |
 
 ## Agent States
 

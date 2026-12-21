@@ -45,7 +45,7 @@ If the agent does not join or transcripts do not appear, run **`agora project do
 
 The server uses the v3 SDK revision pinned in `server/requirements.txt`. Each RTC session sends the managed agent configuration inline.
 
-If upgrading from the PyPI alpha, rerun `bun run setup` to rebuild the virtual environment. Both SDK builds report the same version, so pip can otherwise keep the older API.
+Replace the pin with the released 3.0.0 once it is published. After you change it, rerun `bun run setup` to rebuild the virtual environment, because pip can otherwise keep the installed build.
 
 RTC sessions are ephemeral. The browser's `agent_id` identifies the running session for stopping calls. See the commented example in `server/src/agent.py` for optional one-time agent provisioning and reuse.
 
@@ -154,7 +154,7 @@ The browser talks to Next.js `/api/*` routes. In local mode, Next rewrites those
 2. Backend generates an RTC + RTM client token (no ConvoAI service) and returns channel + token.
 3. Browser joins RTC/RTM and starts streaming audio.
 4. Browser calls `/api/startAgent`; backend starts an ephemeral RTC session.
-5. Browser receives transcript and state updates over RTM, and `/api/stopAgent` ends the session.
+5. Browser receives transcript and state updates over RTM, and `/api/stopAgent` ends the session. If the stop fails, the web client shows the error.
 
 ## Repo Map
 
