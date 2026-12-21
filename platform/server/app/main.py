@@ -325,6 +325,7 @@ async def _v3_route(
             action,
             request.query_params,
             body,
+            request.headers.get("idempotency-key", "").strip() or None,
         )
         if result.status_code == 204:
             return Response(status_code=204)

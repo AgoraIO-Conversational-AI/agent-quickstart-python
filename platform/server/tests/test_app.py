@@ -546,3 +546,28 @@ def test_v3_keeps_upstream_success_status(upstream) -> None:
     assert client.get(f"/api/v3/agents/{AGENT_ID}").status_code == 200
     deleted = client.delete(f"/api/v3/agents/{AGENT_ID}")
     assert (deleted.status_code, deleted.content) == (204, b"")
+
+
+def test_v3_forwards_optional_idempotency_key(upstream) -> None:
+    calls, responses = upstream
+    for resource in ("secrets", "campaigns", "agents"):
+        responses[("POST", f"{PROJECT}/{resource}")] = httpx.Response(201, json={})
+    key = "6f1c1d0e-6c1b-4f53-9a43-5d0f4f0d2b8e"
+    secret = {"name": "providers", "secrets": {"k": "v"}}
+    campaign = {
+        "name": "Follow-up",
+        "agent_id": AGENT_ID,
+        "transport": {"type": "telephony", "from": [NUMBER_ID]},
+        "contacts": [{"phone": "+12025550123"}],
+        "schedule": {"mode": "immediate"},
+    }
+    for resource, body, sent, expected in (
+        ("secrets", secret, key, key),
+        ("secrets", secret, None, None),
+        ("campaigns", campaign, key, key),
+        ("agents", {"agent_name": "Support"}, key, None),  # not supported for agents
+    ):
+        headers = {"Idempotency-Key": sent} if sent else {}
+        response = client.post(f"/api/v3/{resource}", json=body, headers=headers)
+        assert response.status_code == 201, response.text
+        assert calls[-1].headers.get("idempotency-key") == expected

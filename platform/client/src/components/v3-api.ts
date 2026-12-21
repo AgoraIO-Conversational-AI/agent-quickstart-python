@@ -56,11 +56,15 @@ export function apiError(value: unknown, fallback: string): string {
 
 export async function v3Fetch<T = unknown>(
   path: string,
-  init?: RequestInit,
+  init?: RequestInit & { idempotencyKey?: string },
 ): Promise<T> {
+  const { idempotencyKey, ...requestInit } = init ?? {};
+  const headers: Record<string, string> = {};
+  if (requestInit.body) headers["Content-Type"] = "application/json";
+  if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
   const response = await fetch(`/api/v3/${path}`, {
-    ...init,
-    headers: init?.body ? { "Content-Type": "application/json" } : undefined,
+    ...requestInit,
+    headers,
     cache: "no-store",
   });
   const data: unknown = await response.json().catch(() => null);
@@ -100,6 +104,6 @@ export function formatTimestamp(value?: number | null): string {
 }
 
 export function sessionIsFinal(status?: string): boolean {
-  const value = status?.toLowerCase();
-  return value === "stopped" || value === "failed";
+  const state = status?.toLowerCase();
+  return state === "stopped" || state === "failed";
 }

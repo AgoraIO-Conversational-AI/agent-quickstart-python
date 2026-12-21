@@ -287,6 +287,8 @@ List routes pass through only `limit`, `cursor`, `order`, and for sessions
   sample rate defaults to 24000. The endpoint is stored in `pipeline.tts.url`, not in `params`.
 - **ARES** speech recognition accepts up to 128 optional keywords, sent in
   `pipeline.asr.params.keywords`. ARES always stays Agora managed.
+- Creating a secret set or a campaign sends an `Idempotency-Key` header, so a
+  request that is sent twice creates one resource.
 - Campaign recipients can be E.164 numbers or SIP usernames of up to 30
   characters. Test calls need an E.164 number.
 

@@ -38,6 +38,8 @@ ACTIONS = {
 ACTIONS_WITH_BODY = {"speak", "inject"}
 # PATCH needs If-Match; the demo reads the current ETag first (last write wins).
 CONDITIONAL_PATCH = {"agents", "numbers", "campaigns"}
+# Creates that accept an optional Idempotency-Key header.
+IDEMPOTENT_CREATE = {"secrets", "campaigns"}
 LIST_QUERY = {
     "agents": {"limit", "cursor", "order"},
     "secrets": {"limit", "cursor", "order"},
@@ -132,11 +134,13 @@ async def dispatch(
     action: str | None = None,
     query: Mapping[str, str] | None = None,
     body: Any = None,
+    idempotency_key: str | None = None,
 ) -> RawResponse[Any]:
     """Map one `/api/v3/...` request onto the SDK and return its parsed body and status.
 
     `app_id` is resolved only after the route shape is validated, so 404/405
-    answers never depend on project configuration.
+    answers never depend on project configuration. `idempotency_key` applies only
+    to creating secrets and campaigns.
     """
     if resource not in RESOURCES or (action and action not in ACTIONS.get(resource, ())):
         raise UnsupportedResource()
@@ -163,7 +167,10 @@ async def dispatch(
     if item_id is None:
         if method == "GET":
             return await api.list(**_list_kwargs(resource, query or {}))
-        return await api.create(**_body_kwargs(api.create, body))
+        kwargs = _body_kwargs(api.create, body)
+        if idempotency_key and resource in IDEMPOTENT_CREATE:
+            kwargs = {**kwargs, "idempotency_key": idempotency_key}
+        return await api.create(**kwargs)
 
     ident = {id_key: item_id}
     if method == "GET":
