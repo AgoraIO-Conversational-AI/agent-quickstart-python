@@ -29,7 +29,14 @@ RESOURCES = {
     "campaigns": "campaign_id",
     "sessions": "agent_session_id",
 }
-ACTIONS = {"campaigns": {"pause", "resume", "cancel"}, "sessions": {"stop"}}
+# GA session actions: `:stop` and `:interrupt` are bodyless; `:speak` and `:inject`
+# take a JSON body validated against the SDK signature (the SDK enforces the
+# 512-byte UTF-8 `text` cap before any request).
+ACTIONS = {
+    "campaigns": {"pause", "resume", "cancel"},
+    "sessions": {"stop", "speak", "inject", "interrupt"},
+}
+ACTIONS_WITH_BODY = {("sessions", "speak"), ("sessions", "inject")}
 # PATCH needs If-Match; the demo reads the current ETag first (last write wins).
 CONDITIONAL_PATCH = {"agents", "numbers", "campaigns"}
 LIST_QUERY = {
@@ -149,7 +156,12 @@ async def dispatch(
     id_key = RESOURCES[resource]
 
     if action:
-        return await getattr(api, action)(**{id_key: item_id})
+        call = getattr(api, action)
+        if (resource, action) in ACTIONS_WITH_BODY:
+            return await call(**{id_key: item_id}, **_body_kwargs(call, body, id_key))
+        if body not in (None, {}):
+            raise RouteError(400, "This action does not accept a request body.")
+        return await call(**{id_key: item_id})
     if item_id is None:
         if method == "GET":
             return await api.list(**_list_kwargs(resource, query or {}))

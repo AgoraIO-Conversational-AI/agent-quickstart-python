@@ -200,15 +200,17 @@ def test_v3_list_passes_allowed_query_with_basic_auth(upstream) -> None:
     page = {"data": {"count": 0, "list": []}, "has_more": False, "next_cursor": None}
     responses[("GET", f"{PROJECT}/sessions")] = httpx.Response(200, json=page)
     response = client.get(
-        "/api/v3/sessions?limit=5&status=RUNNING,STOPPED&started_after=10&bogus=1"
+        "/api/v3/sessions?limit=5&status=running,stopped&started_after=10&order=create_ts.asc&bogus=1"
     )
     assert response.status_code == 200
     assert response.json() == page
     sent = calls[0]
     assert sent.url.params["limit"] == "5"
-    assert sent.url.params["status"] == "RUNNING,STOPPED"
+    assert sent.url.params["status"] == "running,stopped"
     assert sent.url.params["started_after"] == "10"
     assert "bogus" not in sent.url.params
+    # GA list-sessions has no `order` query parameter.
+    assert "order" not in sent.url.params
     expected = base64.b64encode(b"customer:secret").decode()
     assert sent.headers["authorization"] == f"Basic {expected}"
 
@@ -244,7 +246,16 @@ def test_platform_origin_retrieves_session_by_id(upstream, monkeypatch, host) ->
     calls, responses = upstream
     monkeypatch.setenv("AGORA_AGENTS_V3_BASE_URL", f"https://{host}")
     path = "/v1/projects/app-id/sessions/sess-1"
-    session = {"agent_session_id": "sess-1", "status": "RUNNING", "start_ts": 1}
+    session = {
+        "agent_session_id": "sess-1",
+        "agent_name": "support",
+        "agent_id": AGENT_ID,
+        "status": "running",
+        "create_ts": 1,
+        "start_ts": 2,
+        "stop_ts": None,
+        "failure": None,
+    }
     responses[("GET", path)] = httpx.Response(200, json=session)
     response = client.get("/api/v3/sessions/sess-1")
     assert response.json() == session
@@ -366,15 +377,24 @@ def test_v3_upstream_error_shape(upstream) -> None:
 def test_call_starts_telephony_session(upstream) -> None:
     calls, responses = upstream
     responses[("POST", f"{PROJECT}/sessions")] = httpx.Response(
-        200,
-        json={"agent_session_id": "sess-1", "status": "starting", "create_ts": 1},
+        201,
+        json={
+            "agent_session_id": "sess-1",
+            "agent_id": AGENT_ID,
+            "status": "starting",
+            "create_ts": 1,
+            "start_ts": None,
+            "stop_ts": None,
+            "labels": {"source": "quickstart", "agent_id": AGENT_ID},
+            "failure": None,
+        },
     )
     response = client.post(
         "/api/call",
         json={"to": "+15555550123", "agentId": AGENT_ID, "phoneNumberId": NUMBER_ID},
     )
     assert response.status_code == 200
-    assert response.json() == {"ok": True, "agentSessionId": "sess-1", "status": "STARTING"}
+    assert response.json() == {"ok": True, "agentSessionId": "sess-1", "status": "starting"}
     sent = json.loads(calls[0].content)
     assert calls[0].headers["authorization"].startswith("Basic ")
     assert sent["labels"] == {"source": "quickstart", "agent_id": AGENT_ID}
@@ -387,6 +407,9 @@ def test_call_starts_telephony_session(upstream) -> None:
     "body",
     (
         {"to": "15555550123", "agentId": AGENT_ID, "phoneNumberId": NUMBER_ID},
+        {"to": "+05555550123", "agentId": AGENT_ID, "phoneNumberId": NUMBER_ID},
+        {"to": "+1555555012345678", "agentId": AGENT_ID, "phoneNumberId": NUMBER_ID},
+        {"to": "+1 555 555 0123", "agentId": AGENT_ID, "phoneNumberId": NUMBER_ID},
         {"to": "+15555550123", "agentId": "", "phoneNumberId": NUMBER_ID},
         {"to": "+15555550123", "agentId": AGENT_ID, "phoneNumberId": 7},
     ),
@@ -395,3 +418,100 @@ def test_call_validation(body) -> None:
     response = client.post("/api/call", json=body)
     assert response.status_code == 400
     assert "E.164" in response.json()["error"]
+
+
+def test_call_defaults_missing_status_to_lowercase_starting(upstream) -> None:
+    _, responses = upstream
+    responses[("POST", f"{PROJECT}/sessions")] = httpx.Response(
+        201, json={"agent_session_id": "sess-2", "create_ts": 1}
+    )
+    response = client.post(
+        "/api/call",
+        json={"to": "+15555550123", "agentId": AGENT_ID, "phoneNumberId": NUMBER_ID},
+    )
+    assert response.json()["status"] == "starting"
+
+
+def test_session_status_is_normalized_to_lowercase(upstream) -> None:
+    _, responses = upstream
+    responses[("GET", f"{PROJECT}/sessions/sess-1")] = httpx.Response(
+        200, json={"agent_session_id": "sess-1", "status": "STOPPED", "create_ts": 1}
+    )
+    assert client.get("/api/v3/sessions/sess-1").json()["status"] == "stopped"
+
+
+def test_v3_session_stop_returns_stopping_session(upstream) -> None:
+    calls, responses = upstream
+    stopping = {
+        "agent_session_id": "s1", "status": "stopping", "create_ts": 1,
+        "start_ts": 2, "stop_ts": None, "failure": None,
+    }
+    responses[("POST", f"{PROJECT}/sessions/s1:stop")] = httpx.Response(200, json=stopping)
+    response = client.post("/api/v3/sessions/s1/stop")
+    assert response.status_code == 200
+    assert response.json() == stopping
+    assert calls[0].content == b""
+
+
+def test_v3_session_stop_conflict_keeps_upstream_409(upstream) -> None:
+    _, responses = upstream
+    responses[("POST", f"{PROJECT}/sessions/s1:stop")] = httpx.Response(
+        409,
+        json={"detail": "The session has already ended.", "reason": "TaskNotRunning"},
+        headers={"Agora-Request-Id": "req-409"},
+    )
+    response = client.post("/api/v3/sessions/s1/stop")
+    assert response.status_code == 409
+    assert response.json()["reason"] == "TaskNotRunning"
+    assert response.json()["requestId"] == "req-409"
+
+
+RECEIPT = {"agent_session_id": "s1", "channel": "ch", "start_ts": 1}
+
+
+def test_v3_session_speak_inject_interrupt(upstream) -> None:
+    calls, responses = upstream
+    for action in ("speak", "inject", "interrupt"):
+        responses[("POST", f"{PROJECT}/sessions/s1:{action}")] = httpx.Response(200, json=RECEIPT)
+
+    spoke = client.post(
+        "/api/v3/sessions/s1/speak",
+        json={"text": "Hello there", "if_busy": "queue", "interruption": "off"},
+    )
+    injected = client.post(
+        "/api/v3/sessions/s1/inject",
+        json={"messages": [{"role": "user", "content": "Ask about billing."}]},
+    )
+    interrupted = client.post("/api/v3/sessions/s1/interrupt")
+
+    assert [r.status_code for r in (spoke, injected, interrupted)] == [200, 200, 200]
+    assert spoke.json() == RECEIPT
+    assert [c.url.path for c in calls] == [
+        f"{PROJECT}/sessions/s1:speak",
+        f"{PROJECT}/sessions/s1:inject",
+        f"{PROJECT}/sessions/s1:interrupt",
+    ]
+    assert json.loads(calls[0].content) == {
+        "text": "Hello there", "if_busy": "queue", "interruption": "off"
+    }
+    assert json.loads(calls[1].content) == {
+        "messages": [{"role": "user", "content": "Ask about billing."}]
+    }
+    assert calls[2].content == b""
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("/api/v3/sessions/s1/speak", {}),  # missing text
+        ("/api/v3/sessions/s1/speak", {"text": "hi", "agent_session_id": "other"}),
+        ("/api/v3/sessions/s1/speak", {"text": "\u00e9" * 257}),  # 514 UTF-8 bytes
+        ("/api/v3/sessions/s1/interrupt", {"text": "no body allowed"}),
+        ("/api/v3/sessions/s1/stop", {"force": True}),
+    ],
+)
+def test_v3_session_actions_validate_locally(upstream, path, body) -> None:
+    calls, _ = upstream
+    response = client.post(path, json=body)
+    assert response.status_code == 400
+    assert calls == []
