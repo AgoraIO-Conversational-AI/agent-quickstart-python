@@ -1,4 +1,4 @@
-import { buildProviderParams, defaultProviderValues, ProviderConfigFields, providerValuesFromParams, withoutFormFields, type ProviderConfigValues } from "@/components/provider-config-fields";
+import { buildProviderParams, defaultProviderValues, ProviderConfigFields, providerValuesFromParams, type ProviderConfigValues } from "@/components/provider-config-fields";
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -36,21 +36,17 @@ import { isValidPhoneNumber, PhoneField } from "@/components/phone-field";
 import { Textarea } from "@/components/ui/textarea";
 import { formatTimestamp, v3Fetch, v3ListAll } from "@/components/v3-api";
 import {
-  ARES_MAX_KEYWORDS,
   agentUpdatePatch,
-  aresStage,
   campaignContactsFromText,
+  checkAresKeywords,
   checkTtsStage,
   credentialFieldName,
-  isRecord,
   llmVendorFromSaved,
-  requiresOwnKey,
+  MAX_ARES_KEYWORDS,
   ttsFormParams,
   ttsStage,
   withoutEndpoints,
-  type CampaignContact,
-  type ProviderKind,
-} from "@/lib/v3-contract";
+} from "@/lib/agent-config.mjs";
 import { cn } from "@/lib/utils";
 
 type AgentSummary = {
@@ -114,6 +110,13 @@ type Notice = {
   placement?: "top" | "bottom";
 } | null;
 
+type CampaignContact = {
+  phone: string;
+  values?: Record<string, string>;
+};
+
+type ProviderKind = "asr" | "llm" | "tts";
+
 // A provider credential choice is "managed", "keep" (an existing write-only BYOK
 // credential on a saved agent), or a `$secrets.<set>.<key>` reference.
 const MANAGED_CREDENTIAL = "managed";
@@ -139,13 +142,20 @@ function credentialFromChoice(
 ): Record<string, unknown> | undefined {
   if (choice === KEEP_CREDENTIAL) return undefined;
   if (choice === MANAGED_CREDENTIAL) return { mode: "managed" };
-  return { mode: "byok", fields: { [credentialFieldName(kind, vendor)]: choice } };
+  return {
+    mode: "byok",
+    fields: { [credentialFieldName(kind, vendor)]: choice },
+  };
 }
 
 function choiceFromCredential(value: unknown): string {
   return nestedString(value, ["mode"]) === "byok"
     ? KEEP_CREDENTIAL
     : MANAGED_CREDENTIAL;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 // Defaults for new agents. The form does not show these, so updates leave them alone.
@@ -363,10 +373,10 @@ export function AgentStudioPanel({
   const [agentFormDirty, setAgentFormDirty] = useState(false);
   const [agentActionsAtRest, setAgentActionsAtRest] = useState(false);
   const agentActionsAnchorRef = useRef<HTMLDivElement | null>(null);
-  // The saved agent as last loaded, and the form built from it. Updates send
-  // only what differs between that form and the edited one.
+  // The saved agent as last loaded, and the form body it produced before any edit.
+  // Updates send only the difference between that body and the edited form.
   const loadedAgentRef = useRef<Record<string, unknown> | null>(null);
-  const loadedFormBodyRef = useRef<Record<string, unknown> | null>(null);
+  const loadedFormRef = useRef<Record<string, unknown> | null>(null);
   const [loadedAgentVersion, setLoadedAgentVersion] = useState(0);
   const [savingCampaign, setSavingCampaign] = useState(false);
   const [campaignActionId, setCampaignActionId] = useState("");
@@ -589,7 +599,7 @@ export function AgentStudioPanel({
 
   const resetAgentDetailsState = useCallback((blank = false) => {
     loadedAgentRef.current = null;
-    loadedFormBodyRef.current = null;
+    loadedFormRef.current = null;
     setAgentName(blank ? "" : "Outbound concierge");
     setSystemPrompt(
       blank
@@ -629,7 +639,7 @@ export function AgentStudioPanel({
         variables: detail.variables ?? null,
         pipeline: detail.pipeline ?? null,
       };
-      loadedFormBodyRef.current = null;
+      loadedFormRef.current = null;
       setLoadedAgentVersion((version) => version + 1);
       setAgentName(name);
       setSystemPrompt(detail.instructions || "");
@@ -654,8 +664,7 @@ export function AgentStudioPanel({
       setAsrCredential(choiceFromCredential(asr.credential));
 
       const llm = nestedRecord(pipeline, ["llm"]);
-      const configuredLlmVendor =
-        llmVendorFromSaved(nestedString(llm, ["vendor"])) || "openai";
+      const configuredLlmVendor = llmVendorFromSaved(nestedString(llm, ["vendor"]) || "openai");
       setLlmVendor(configuredLlmVendor);
       setLlmProviderValues(
         providerValuesFromParams("llm", configuredLlmVendor, llm),
@@ -786,6 +795,7 @@ export function AgentStudioPanel({
       } else {
         await v3Fetch("secrets", {
           method: "POST",
+          // A new key per save, so a retried request cannot create the set twice.
           idempotencyKey: crypto.randomUUID?.(),
           body: JSON.stringify({
             name: setName,
@@ -881,13 +891,9 @@ export function AgentStudioPanel({
     }
   }
 
-  // `validate` is off when a saved agent is recorded as it was loaded.
   function buildAgentBody({ validate = true } = {}): Record<string, unknown> & {
     pipeline: Record<string, unknown>;
   } {
-    if (validate && ttsVendor === "humeai") {
-      throw new Error("Hume AI TTS is no longer supported. Select another TTS vendor.");
-    }
     const usable = (choice: string) =>
       Boolean(choice) && (choice !== KEEP_CREDENTIAL || Boolean(selectedAgentId));
     if (
@@ -901,6 +907,10 @@ export function AgentStudioPanel({
       );
     }
 
+    if (validate && ttsVendor === "humeai") {
+      throw new Error("Hume AI TTS is no longer supported. Select another TTS vendor.");
+    }
+
     let variables: unknown;
     try {
       variables = JSON.parse(variablesJson || "{}");
@@ -911,53 +921,34 @@ export function AgentStudioPanel({
       throw new Error("Variables must be a JSON object.");
     }
 
-    let asrParams = parseProviderParams(asrParamsJson, "ASR");
-    let ttsParams = parseProviderParams(ttsParamsJson, "TTS");
-    const documentedAsrParams = buildProviderParams(
+    // Start from the loaded params so provider settings without a field are kept.
+    const asrParams = buildProviderParams(
       "asr",
       asrVendor,
       asrProviderValues,
       asrLanguage,
+      parseProviderParams(asrParamsJson, "ASR"),
     );
-    const llmConfig = buildProviderParams(
-      "llm",
-      llmVendor,
-      llmProviderValues,
-    );
-    const documentedTtsParams = buildProviderParams(
+    if (asrVendor === "deepgram" && !("model" in asrParams)) {
+      asrParams.model = "nova-3";
+    }
+    const llmConfig = buildProviderParams("llm", llmVendor, llmProviderValues);
+    const ttsParams = buildProviderParams(
       "tts",
       ttsVendor,
       ttsProviderValues,
+      undefined,
+      parseProviderParams(ttsParamsJson, "TTS"),
     );
-    asrParams = {
-      ...withoutFormFields("asr", asrVendor, asrParams),
-      ...documentedAsrParams,
-      ...(asrVendor === "deepgram" &&
-      !("model" in documentedAsrParams)
-        ? { model: "nova-3" }
-        : {}),
-    };
-    ttsParams = {
-      ...withoutFormFields("tts", ttsVendor, ttsParams),
-      ...documentedTtsParams,
-      ...(Object.keys(documentedTtsParams).length === 0 && ttsModel.trim()
-        ? { model: ttsModel.trim() }
-        : {}),
-    };
-
-    if (
-      validate &&
-      asrVendor === "ares" &&
-      Array.isArray(asrParams.keywords) &&
-      asrParams.keywords.length > ARES_MAX_KEYWORDS
-    ) {
-      throw new Error(`ARES accepts at most ${ARES_MAX_KEYWORDS} keywords.`);
+    if (Object.keys(ttsParams).length === 0 && ttsModel.trim()) {
+      ttsParams.model = ttsModel.trim();
     }
+
     // v3 LLM input has typed url/model/style/headers/params; vendor extras go in params.
     const llmParams: Record<string, unknown> = isRecord(llmConfig.params)
       ? { ...llmConfig.params }
       : {};
-    const llm: Record<string, unknown> = {
+    const llm: Record<string, unknown> & { vendor: string } = {
       vendor: llmVendor,
       ...(LLM_STYLES[llmVendor] ? { style: LLM_STYLES[llmVendor] } : {}),
       max_history: maxHistory,
@@ -977,26 +968,22 @@ export function AgentStudioPanel({
 
     const withCredential = (
       kind: ProviderKind,
-      vendor: string,
-      config: Record<string, unknown>,
+      config: Record<string, unknown> & { vendor: string },
       choice: string,
     ) => {
-      const credential = credentialFromChoice(kind, vendor, choice);
+      const credential = credentialFromChoice(kind, config.vendor, choice);
       if (!credential) return config;
-      // v3 accepts a custom endpoint only with your own provider key.
       return {
         ...(choice === MANAGED_CREDENTIAL ? withoutEndpoints(config) : config),
         credential,
       };
     };
 
-    const tts = withCredential(
-      "tts",
-      ttsVendor,
-      ttsStage(ttsVendor, ttsParams),
-      ttsCredential,
-    );
-    if (validate) checkTtsStage(tts);
+    const tts = withCredential("tts", ttsStage(ttsVendor, ttsParams), ttsCredential);
+    if (validate) {
+      checkTtsStage(tts);
+      if (asrVendor === "ares") checkAresKeywords(asrParams);
+    }
 
     const greeting = greetingMessage.trim();
     return {
@@ -1008,10 +995,14 @@ export function AgentStudioPanel({
         mode: "cascaded",
         asr:
           asrVendor === "ares"
-            ? aresStage(asrLanguage.trim(), asrParams)
+            ? {
+                vendor: "ares",
+                language: asrLanguage.trim(),
+                params: asrParams,
+                credential: { mode: "managed" },
+              }
             : withCredential(
                 "asr",
-                asrVendor,
                 {
                   vendor: asrVendor,
                   language: asrLanguage.trim(),
@@ -1019,20 +1010,17 @@ export function AgentStudioPanel({
                 },
                 asrCredential,
               ),
-        llm: withCredential("llm", llmVendor, llm, llmCredential),
+        llm: withCredential("llm", llm, llmCredential),
         tts,
       },
     };
   }
 
-  // Records the form once a saved agent has been loaded into it.
   useEffect(() => {
     if (!loadedAgentRef.current) return;
-    try {
-      loadedFormBodyRef.current = buildAgentBody({ validate: false });
-    } catch {
-      loadedFormBodyRef.current = null; // Saving then asks to reload the agent.
-    }
+    loadedFormRef.current = buildAgentBody({ validate: false });
+    // Snapshot the form once per load, not on every edit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadedAgentVersion]);
 
   async function saveAgent(event: FormEvent) {
@@ -1092,14 +1080,12 @@ export function AgentStudioPanel({
     setSavingAgent(true);
     setNotice(null);
     try {
-      const saved = loadedAgentRef.current;
-      const baseline = loadedFormBodyRef.current;
-      if (!saved || !baseline) {
+      if (!loadedAgentRef.current || !loadedFormRef.current) {
         throw new Error("The agent has not finished loading. Reload the page and try again.");
       }
       const patch = agentUpdatePatch({
-        saved,
-        baseline,
+        saved: loadedAgentRef.current,
+        baseline: loadedFormRef.current,
         next: buildAgentBody(),
         speechDefaults: SPEECH_DEFAULTS,
       });
@@ -1210,7 +1196,7 @@ export function AgentStudioPanel({
     setNotice(null);
     try {
       const contents = await file.text();
-      const contacts = campaignContactsFromText(contents);
+      const contacts = campaignContactsFromText(contents, isValidPhoneNumber);
       if (contacts.length === 0) {
         throw new Error("The CSV does not contain any recipients.");
       }
@@ -1233,7 +1219,7 @@ export function AgentStudioPanel({
     setCreatedCampaign(null);
     let contacts: CampaignContact[];
     try {
-      contacts = campaignContactsFromText(recipients);
+      contacts = campaignContactsFromText(recipients, isValidPhoneNumber);
     } catch (error) {
       setNotice({
         kind: "error",
@@ -2027,7 +2013,7 @@ export function AgentStudioPanel({
                         >
                           {ttsVendor === "humeai" && (
                             <option value="humeai" disabled>
-                              Hume AI (no longer supported)
+                              Hume AI · no longer supported
                             </option>
                           )}
                           {TTS_VENDORS.map((option) => (
@@ -2087,12 +2073,12 @@ export function AgentStudioPanel({
                           <ProviderConfigFields
                             kind="asr"
                             managed
-                            vendor="ares"
+                            vendor={asrVendor}
                             values={asrProviderValues}
                             onChange={setAsrProviderValues}
                           />
                           <p className="text-muted-foreground text-xs">
-                            Optional. Names and terms ARES should listen for, separated by commas, up to {ARES_MAX_KEYWORDS}.
+                            Optional. Names and terms ARES should listen for, separated by commas, up to {MAX_ARES_KEYWORDS}.
                           </p>
                         </div>
                       ) : (
@@ -2161,7 +2147,7 @@ export function AgentStudioPanel({
                               Keep the saved BYOK credential
                             </option>
                           )}
-                          {!requiresOwnKey(type, vendor) && (
+                          {!(type === "tts" && ttsVendor === "generic_http") && (
                             <option value={MANAGED_CREDENTIAL}>Agora managed</option>
                           )}
                           {secretOptions.map((reference) => (

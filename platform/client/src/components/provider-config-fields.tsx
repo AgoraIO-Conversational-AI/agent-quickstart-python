@@ -22,7 +22,7 @@ const choices = (...values: string[]) => values.map((value) => ({ label: value, 
 const rates = choices("8000", "16000", "22050", "24000", "44100", "48000");
 
 const ASR: Record<string, Field[]> = {
-  ares: [f("keywords", "Keywords (optional)", { type: "csv", placeholder: "Agora, conversational AI" })],
+  ares: [f("keywords", "Keywords", { type: "csv", placeholder: "Agora, conversational AI" })],
   deepgram: [f("model", "Model", { type: "select", defaultValue: "nova-3", options: choices("nova-3", "nova-2"), section: "model" }), f("url", "WebSocket URL", { type: "url", defaultValue: "wss://api.deepgram.com/v1/listen" }), f("keyterm", "Keywords", { placeholder: "Agora%20Winnfield" })],
   microsoft: [f("phrase_list", "Phrase list", { type: "csv", placeholder: "Agora, conversational AI" })],
   openai: [f("input_audio_transcription.model", "Model", { defaultValue: "gpt-4o-mini-transcribe", required: true, section: "model" }), f("input_audio_transcription.prompt", "Transcription prompt", { type: "textarea", defaultValue: "Transcribe the caller accurately." })],
@@ -55,7 +55,7 @@ const TTS: Record<string, Field[]> = {
   murf: [f("base_url", "WebSocket URL", { type: "url", defaultValue: "wss://global.api.murf.ai/v1/speech/stream-input" }), f("voiceId", "Voice", { defaultValue: "Matthew" }), f("locale", "Locale", { defaultValue: "en-US" }), f("model", "Model", { defaultValue: "FALCON" }), f("rate", "Rate", { type: "number", defaultValue: "0", step: 0.1 }), f("pitch", "Pitch", { type: "number", defaultValue: "0", step: 0.1 }), f("sample_rate", "Sample rate", { type: "select", defaultValue: "24000", options: rates })],
   cartesia: [f("base_url", "WebSocket URL", { type: "url", defaultValue: "wss://api.cartesia.ai" }), f("model_id", "Model", { defaultValue: "sonic-2", required: true }), f("voice.mode", "Voice selection", { type: "select", defaultValue: "id", options: [{ label: "Voice ID", value: "id" }] }), f("voice.id", "Voice ID", { required: true }), f("language", "Language", { defaultValue: "en" }), f("output_format.container", "Container", { defaultValue: "raw" }), f("output_format.sample_rate", "Sample rate", { type: "select", defaultValue: "16000", options: rates })],
   openai: [f("base_url", "API base URL", { type: "url", defaultValue: "https://api.openai.com/v1", required: true }), f("model", "Model", { defaultValue: "gpt-4o-mini-tts", required: true }), f("voice", "Voice", { defaultValue: "coral", required: true }), f("instructions", "Voice instructions", { type: "textarea", placeholder: "Natural tone, moderate pace" }), f("speed", "Speed", { type: "number", defaultValue: "1", min: 0.25, max: 4, step: 0.1 })],
-  // Any OpenAI-compatible speech endpoint. The URL is sent as the stage url, the rest as params.
+  // Any OpenAI-compatible speech endpoint. The URL is sent as the stage `url`, the rest as params.
   generic_http: [f("url", "HTTPS endpoint", { type: "url", placeholder: "https://your-tts.example/v1/audio/speech", required: true }), f("model", "Model", { placeholder: "your-tts-model" }), f("voice", "Voice", { placeholder: "alloy" }), f("sample_rate", "Sample rate", { type: "select", defaultValue: "24000", options: rates }), f("response_format", "Response format", { type: "select", defaultValue: "pcm", options: choices("pcm") }), f("speed", "Speed", { type: "number", min: 0.25, max: 4, step: 0.05 })],
   rime: [f("base_url", "WebSocket URL", { type: "url", defaultValue: "wss://users.rime.ai/ws2" }), f("speaker", "Speaker", { defaultValue: "cove", required: true }), f("modelId", "Model", { defaultValue: "mistv2", required: true })],
   fishaudio: [f("reference_id", "Voice model ID", { required: true }), f("backend", "Backend model", { defaultValue: "speech-1.5", required: true })],
@@ -71,17 +71,24 @@ export const defaultProviderValues = (kind: Kind, vendor: string): ProviderConfi
 function getNested(source: Record<string, unknown>, path: string) { return path.split(".").reduce<unknown>((value, key) => typeof value === "object" && value !== null ? (value as Record<string, unknown>)[key] : undefined, source); }
 export function providerValuesFromParams(kind: Kind, vendor: string, params: Record<string, unknown>) { const values = defaultProviderValues(kind, vendor); fieldsFor(kind, vendor).forEach((field) => { const value = getNested(params, field.path); if (typeof value === "string" || typeof value === "boolean") values[field.path] = value; else if (typeof value === "number") values[field.path] = String(value); else if (Array.isArray(value)) values[field.path] = value.join(", "); }); return values; }
 function setNested(target: Record<string, unknown>, path: string, value: unknown) { const keys = path.split("."); let cursor = target; keys.forEach((key, index) => { if (index === keys.length - 1) cursor[key] = value; else { if (typeof cursor[key] !== "object" || cursor[key] === null) cursor[key] = {}; cursor = cursor[key] as Record<string, unknown>; } }); }
-// Drops the settings this form shows, so a field cleared in the form is not put back from the saved params.
-export function withoutFormFields(kind: Kind, vendor: string, params: Record<string, unknown>) {
-  const rest = structuredClone(params);
-  for (const { path } of fieldsFor(kind, vendor)) {
-    const keys = path.split(".");
-    const parent = keys.length > 1 ? getNested(rest, keys.slice(0, -1).join(".")) : rest;
-    if (typeof parent === "object" && parent !== null) delete (parent as Record<string, unknown>)[keys[keys.length - 1]];
+function deleteNested(target: Record<string, unknown>, path: string) { const keys = path.split("."); const last = keys.pop() as string; const parent = keys.length ? getNested(target, keys.join(".")) : target; if (typeof parent === "object" && parent !== null) delete (parent as Record<string, unknown>)[last]; }
+/** Write the form values over `base`; a field the user emptied is removed from it. */
+export function buildProviderParams(kind: Kind, vendor: string, values: ProviderConfigValues, language?: string, base: Record<string, unknown> = {}) {
+  const params = structuredClone(base);
+  for (const field of fieldsFor(kind, vendor)) {
+    const value = values[field.path];
+    if (value === undefined) continue;
+    if (value === "") {
+      deleteNested(params, field.path);
+      continue;
+    }
+    const numeric = field.type === "number" || (field.type === "select" && /^\d+(\.\d+)?$/.test(String(value)));
+    const items = field.type === "csv" ? String(value).split(",").map((item) => item.trim()).filter(Boolean) : undefined;
+    setNested(params, field.path, items ?? (numeric ? Number(value) : value));
   }
-  return rest;
+  if (kind === "asr" && languagePaths[vendor] && language?.trim()) setNested(params, languagePaths[vendor], language.trim());
+  return params;
 }
-export function buildProviderParams(kind: Kind, vendor: string, values: ProviderConfigValues, language?: string) { const params: Record<string, unknown> = {}; fieldsFor(kind, vendor).forEach((field) => { const value = values[field.path]; if (value === "" || value === undefined) return; const parsed = field.type === "number" || field.type === "select" && /^\d+(\.\d+)?$/.test(String(value)) ? Number(value) : field.type === "csv" ? String(value).split(",").map((item) => item.trim()).filter(Boolean) : value; if (Array.isArray(parsed) && parsed.length === 0) return; setNested(params, field.path, parsed); }); if (kind === "asr" && languagePaths[vendor] && language?.trim()) setNested(params, languagePaths[vendor], language.trim()); return params; }
 
 function VoiceField({
   id,
