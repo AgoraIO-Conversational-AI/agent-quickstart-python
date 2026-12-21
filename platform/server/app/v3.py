@@ -8,6 +8,7 @@ from typing import Any, Callable, Mapping
 
 from agora_agent import AsyncAgora
 from agora_agent.v3 import (
+    RawResponse,
     V3ApiError,
     V3ConfigurationError,
     V3ConnectionError,
@@ -117,7 +118,7 @@ def _body_kwargs(method: Callable[..., Any], body: Any, id_key: str | None = Non
 
 
 async def _etag(api: Any, ident: dict[str, Any]) -> str:
-    etag = (await api.with_raw_response.get(**ident)).etag
+    etag = (await api.get(**ident)).etag
     if not etag:
         raise RouteError(502, "Agora did not return an ETag for this resource.")
     return etag
@@ -131,8 +132,8 @@ async def dispatch(
     action: str | None = None,
     query: Mapping[str, str] | None = None,
     body: Any = None,
-) -> Any:
-    """Map one `/api/v3/...` request onto the SDK and return the parsed body.
+) -> RawResponse[Any]:
+    """Map one `/api/v3/...` request onto the SDK and return its parsed body and status.
 
     `app_id` is resolved only after the route shape is validated, so 404/405
     answers never depend on project configuration.
@@ -149,7 +150,7 @@ async def dispatch(
         allowed = {"GET", "PATCH", "DELETE"}
     if method not in allowed:
         raise MethodNotAllowed()
-    api = getattr(get_v3_client(app_id()), resource)
+    api = getattr(get_v3_client(app_id()), resource).with_raw_response
     id_key = RESOURCES[resource]
 
     if action:

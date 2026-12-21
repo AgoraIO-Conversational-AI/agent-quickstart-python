@@ -231,7 +231,7 @@ def test_v3_secret_name_allowed_only_on_create(upstream) -> None:
     payload = {"name": "prod", "secrets": {"llm": "test-key"}}
     responses[("POST", path)] = httpx.Response(201, json={"name": "prod", "keys": ["llm"]})
     response = client.post("/api/v3/secrets", json=payload)
-    assert response.status_code == 200
+    assert response.status_code == 201
     assert response.json() == {"name": "prod", "keys": ["llm"]}
     assert json.loads(calls[0].content) == payload
     assert client.patch("/api/v3/secrets/other", json=payload).status_code == 400
@@ -454,7 +454,7 @@ def test_v3_campaign_accepts_number_list_and_sip_usernames(upstream) -> None:
         "schedule": {"mode": "immediate"},
     }
     response = client.post("/api/v3/campaigns", json=body)
-    assert response.status_code == 200, response.text
+    assert response.status_code == 201, response.text
     assert json.loads(calls[0].content) == body
 
 
@@ -526,9 +526,23 @@ def test_v3_agent_create_accepts_generic_http_tts_and_ares_keywords(upstream) ->
         },
     }
     response = client.post("/api/v3/agents", json=body)
-    assert response.status_code == 200, response.text
+    assert response.status_code == 201, response.text
     assert json.loads(calls[0].content) == body
 
     body["pipeline"]["tts"]["credential"] = managed
     assert client.post("/api/v3/agents", json=body).status_code == 400
     assert len(calls) == 1
+
+
+def test_v3_keeps_upstream_success_status(upstream) -> None:
+    _, responses = upstream
+    agent = {"agent_id": AGENT_ID, "agent_name": "Support"}
+    responses[("POST", f"{PROJECT}/agents")] = httpx.Response(201, json=agent)
+    responses[("GET", f"{PROJECT}/agents/{AGENT_ID}")] = httpx.Response(200, json=agent)
+    responses[("DELETE", f"{PROJECT}/agents/{AGENT_ID}")] = httpx.Response(204)
+
+    created = client.post("/api/v3/agents", json={"agent_name": "Support"})
+    assert (created.status_code, created.json()) == (201, agent)
+    assert client.get(f"/api/v3/agents/{AGENT_ID}").status_code == 200
+    deleted = client.delete(f"/api/v3/agents/{AGENT_ID}")
+    assert (deleted.status_code, deleted.content) == (204, b"")

@@ -308,7 +308,7 @@ async def _v3_route(
     resource: str,
     item_id: str | None = None,
     action: str | None = None,
-) -> JSONResponse:
+) -> Response:
     if not get_session_user(request):
         return json_response({"error": "Not authenticated."}, 401)
     try:
@@ -326,7 +326,9 @@ async def _v3_route(
             request.query_params,
             body,
         )
-        return json_response(result)
+        if result.status_code == 204:
+            return Response(status_code=204)
+        return json_response(result.data, result.status_code)
     except Exception as exc:  # noqa: BLE001 - mapped to the shared error contract
         return error_response(exc)
 
@@ -335,19 +337,19 @@ V3_METHODS = ["GET", "POST", "PATCH", "DELETE", "PUT"]
 
 
 @app.api_route("/api/v3/{resource}", methods=V3_METHODS)
-async def v3_collection(request: Request, resource: str) -> JSONResponse:
+async def v3_collection(request: Request, resource: str) -> Response:
     return await _v3_route(request, resource)
 
 
 @app.api_route("/api/v3/{resource}/{item_id}", methods=V3_METHODS)
-async def v3_item(request: Request, resource: str, item_id: str) -> JSONResponse:
+async def v3_item(request: Request, resource: str, item_id: str) -> Response:
     return await _v3_route(request, resource, item_id)
 
 
 @app.api_route("/api/v3/{resource}/{item_id}/{action}", methods=V3_METHODS)
 async def v3_action(
     request: Request, resource: str, item_id: str, action: str
-) -> JSONResponse:
+) -> Response:
     return await _v3_route(request, resource, item_id, action)
 
 
