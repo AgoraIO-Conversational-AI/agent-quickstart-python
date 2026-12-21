@@ -63,7 +63,7 @@ socksio>=1.0.0
 
 `agora-agents` is pinned to the v3 SDK revision in `server/requirements.txt`, which includes `generate_client_token`.
 
-Replace the pin with the released 3.0.0 once it is published. The client needs no region: `area` is optional and defaults to global.
+Replace the pin with `agora-agents==3.0.0b1`, the v3 beta, once it is published. The client needs no region: `area` is optional and defaults to global.
 
 ## Quick Commands
 
