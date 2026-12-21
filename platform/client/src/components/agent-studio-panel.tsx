@@ -35,6 +35,7 @@ import { Label } from "@/components/ui/label";
 import { isValidPhoneNumber, PhoneField } from "@/components/phone-field";
 import { Textarea } from "@/components/ui/textarea";
 import { formatTimestamp, v3Fetch, v3ListAll } from "@/components/v3-api";
+import { credentialFieldName, llmVendorFromSaved, type ProviderKind } from "@/lib/v3-contract";
 import { cn } from "@/lib/utils";
 
 type AgentSummary = {
@@ -181,8 +182,6 @@ function campaignContactsFromText(value: string): CampaignContact[] {
   });
 }
 
-type ProviderKind = "asr" | "llm" | "tts";
-
 // A provider credential choice is "managed", "keep" (an existing write-only BYOK
 // credential on a saved agent), or a `$secrets.<set>.<key>` reference.
 const MANAGED_CREDENTIAL = "managed";
@@ -202,11 +201,13 @@ function secretReferences(sets: SecretSetSummary[]): string[] {
 }
 
 function credentialFromChoice(
+  kind: ProviderKind,
+  vendor: string,
   choice: string,
 ): Record<string, unknown> | undefined {
   if (choice === KEEP_CREDENTIAL) return undefined;
   if (choice === MANAGED_CREDENTIAL) return { mode: "managed" };
-  return { mode: "byok", fields: { api_key: choice } };
+  return { mode: "byok", fields: { [credentialFieldName(kind, vendor)]: choice } };
 }
 
 function choiceFromCredential(value: unknown): string {
@@ -285,7 +286,7 @@ const LLM_VENDORS = alphabetizeProviders([
   { value: "custom", label: "Custom · OpenAI compatible" },
   { value: "dify", label: "Dify" },
   { value: "gemini", label: "Google Gemini" },
-  { value: "google", label: "Google Vertex AI" },
+  { value: "vertexai", label: "Google Vertex AI" },
   { value: "groq", label: "Groq" },
   { value: "openai", label: "OpenAI" },
   { value: "xai", label: "xAI · Grok" },
@@ -294,7 +295,7 @@ const LLM_VENDORS = alphabetizeProviders([
 const LLM_STYLES: Record<string, string> = {
   azure: "openai",
   gemini: "gemini",
-  google: "gemini",
+  vertexai: "gemini",
   anthropic: "anthropic",
   amazon: "bedrock",
   dify: "dify",
@@ -308,7 +309,6 @@ const TTS_VENDORS = alphabetizeProviders([
   { value: "elevenlabs", label: "ElevenLabs" },
   { value: "fishaudio", label: "Fish Audio" },
   { value: "google", label: "Google" },
-  { value: "humeai", label: "Hume AI" },
   { value: "microsoft", label: "Microsoft Azure" },
   { value: "minimax", label: "MiniMax" },
   { value: "murf", label: "Murf" },
@@ -719,7 +719,8 @@ export function AgentStudioPanel({
       setAsrCredential(choiceFromCredential(asr.credential));
 
       const llm = nestedRecord(pipeline, ["llm"]);
-      const configuredLlmVendor = nestedString(llm, ["vendor"]) || "openai";
+      const configuredLlmVendor =
+        llmVendorFromSaved(nestedString(llm, ["vendor"])) || "openai";
       setLlmVendor(configuredLlmVendor);
       setLlmProviderValues(
         providerValuesFromParams("llm", configuredLlmVendor, llm),
@@ -932,6 +933,9 @@ export function AgentStudioPanel({
   }
 
   function buildAgentBody(): Record<string, unknown> {
+    if (ttsVendor === "humeai") {
+      throw new Error("Hume AI TTS is no longer supported. Select another TTS vendor.");
+    }
     const usable = (choice: string) =>
       Boolean(choice) && (choice !== KEEP_CREDENTIAL || Boolean(selectedAgentId));
     if (
@@ -1011,10 +1015,12 @@ export function AgentStudioPanel({
     if (Object.keys(llmParams).length > 0) llm.params = llmParams;
 
     const withCredential = (
+      kind: ProviderKind,
+      vendor: string,
       config: Record<string, unknown>,
       choice: string,
     ) => {
-      const credential = credentialFromChoice(choice);
+      const credential = credentialFromChoice(kind, vendor, choice);
       if (choice !== MANAGED_CREDENTIAL) {
         return credential ? { ...config, credential } : config;
       }
@@ -1046,6 +1052,8 @@ export function AgentStudioPanel({
                 credential: { mode: "managed" },
               }
             : withCredential(
+                "asr",
+                asrVendor,
                 {
                   vendor: asrVendor,
                   language: asrLanguage.trim(),
@@ -1053,8 +1061,10 @@ export function AgentStudioPanel({
                 },
                 asrCredential,
               ),
-        llm: withCredential(llm, llmCredential),
+        llm: withCredential("llm", llmVendor, llm, llmCredential),
         tts: withCredential(
+          "tts",
+          ttsVendor,
           { vendor: ttsVendor, params: ttsParams },
           ttsCredential,
         ),
@@ -2045,6 +2055,11 @@ export function AgentStudioPanel({
                             );
                           }}
                         >
+                          {ttsVendor === "humeai" && (
+                            <option value="humeai" disabled>
+                              Hume AI (no longer supported)
+                            </option>
+                          )}
                           {TTS_VENDORS.map((option) => (
                             <option key={option.value} value={option.value}>
                               {option.label}
@@ -2181,7 +2196,7 @@ export function AgentStudioPanel({
                         </Button>
                         <p className="text-muted-foreground text-xs">
                           Secret references are sent as{" "}
-                          <code>credential.fields.api_key</code>. Saved
+                          <code>credential.fields.{credentialFieldName(type, vendor)}</code>. Saved
                           credentials are write-only, so the editor shows
                           &ldquo;keep&rdquo; until you choose a new one.
                         </p>
