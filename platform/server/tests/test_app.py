@@ -500,3 +500,30 @@ def test_v3_session_actions_reject_bad_bodies_locally(upstream, action, body) ->
 def test_v3_session_actions_are_post_only(upstream) -> None:
     assert client.get("/api/v3/sessions/s1/speak").status_code == 405
     assert client.post("/api/v3/campaigns/c1/speak").status_code == 404
+
+
+def test_v3_agent_create_accepts_generic_http_tts(upstream) -> None:
+    calls, responses = upstream
+    responses[("POST", f"{PROJECT}/agents")] = httpx.Response(201, json={"agent_id": AGENT_ID})
+    managed = {"mode": "managed"}
+    body = {
+        "agent_name": "Support",
+        "pipeline": {
+            "mode": "cascaded",
+            "asr": {"vendor": "ares", "language": "en-US", "credential": managed},
+            "llm": {"vendor": "openai", "params": {"model": "gpt-4o-mini"}, "credential": managed},
+            "tts": {
+                "vendor": "generic_http",
+                "url": "https://tts.example.com/v1/audio/speech",
+                "params": {"model": "tts-1", "voice": "alloy"},
+                "credential": {"mode": "byok", "fields": {"api_key": "$secrets.providers.tts"}},
+            },
+        },
+    }
+    response = client.post("/api/v3/agents", json=body)
+    assert response.status_code == 200, response.text
+    assert json.loads(calls[0].content) == body
+
+    body["pipeline"]["tts"]["credential"] = managed
+    assert client.post("/api/v3/agents", json=body).status_code == 400
+    assert len(calls) == 1

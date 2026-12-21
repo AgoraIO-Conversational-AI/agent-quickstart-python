@@ -7,9 +7,13 @@ import {
   campaignContactsFromText,
   credentialFieldName,
   diffAgentPatch,
+  isHttpEndpoint,
   llmVendorFromSaved,
   mergePatch,
+  requiresOwnKey,
   SPEAK_MAX_BYTES,
+  ttsFormParams,
+  ttsStage,
   utf8ByteLength,
 } from "../src/lib/v3-contract";
 
@@ -309,5 +313,48 @@ describe("Speak text limit", () => {
     expect(utf8ByteLength("a".repeat(512))).toBe(SPEAK_MAX_BYTES);
     expect(utf8ByteLength("é".repeat(257))).toBe(514);
     expect(utf8ByteLength("👋")).toBe(4);
+  });
+});
+
+describe("Generic HTTP TTS", () => {
+  const stage = {
+    vendor: "generic_http",
+    url: "https://tts.example.com/v1/audio/speech",
+    params: { model: "tts-1", voice: "alloy" },
+  };
+  const agent = (tts: Record<string, unknown>) => ({ pipeline: { mode: "cascaded", tts } });
+
+  test("sends the endpoint as the stage url and loads it back", () => {
+    const form = ttsFormParams(stage);
+    expect(form).toEqual({ ...stage.params, url: stage.url });
+    expect(ttsStage("generic_http", form)).toEqual(stage);
+  });
+
+  test("needs an HTTP endpoint and your own key", () => {
+    for (const url of [undefined, "", "wss://tts.example.com", "tts.example.com"]) {
+      expect(isHttpEndpoint(url)).toBe(false);
+    }
+    expect(isHttpEndpoint(stage.url)).toBe(true);
+    expect(requiresOwnKey("tts", "generic_http")).toBe(true);
+    expect(requiresOwnKey("tts", "minimax")).toBe(false);
+    expect(credentialFieldName("tts", "generic_http")).toBe("api_key");
+  });
+
+  test("editing sends only the change, and switching away clears the endpoint", () => {
+    const saved = agent({ ...stage, credential: { mode: "byok" } });
+    const moved = { ...stage, url: "https://new.example.com/speech" };
+    expect(agentUpdatePatch(saved, agent(stage), agent(moved))).toEqual({
+      pipeline: { tts: { url: moved.url } },
+    });
+    const minimax = { vendor: "minimax", params: { model: "m" }, credential: { mode: "managed" } };
+    expect(agentUpdatePatch(saved, agent(stage), agent(minimax))).toEqual({
+      pipeline: { tts: { ...minimax, url: null, params: { model: "m", voice: null } } },
+    });
+  });
+
+  test("other vendors keep their endpoint in params", () => {
+    const params = { base_url: "https://api.openai.com/v1" };
+    expect(ttsFormParams({ vendor: "openai", params })).toEqual(params);
+    expect(ttsStage("openai", params)).toEqual({ vendor: "openai", params });
   });
 });

@@ -39,8 +39,12 @@ import {
   agentUpdatePatch,
   campaignContactsFromText,
   credentialFieldName,
+  isHttpEndpoint,
   isRecord,
   llmVendorFromSaved,
+  requiresOwnKey,
+  ttsFormParams,
+  ttsStage,
   type CampaignContact,
   type ProviderKind,
 } from "@/lib/v3-contract";
@@ -209,6 +213,7 @@ const TTS_VENDORS = alphabetizeProviders([
   { value: "deepgram", label: "Deepgram" },
   { value: "elevenlabs", label: "ElevenLabs" },
   { value: "fishaudio", label: "Fish Audio" },
+  { value: "generic_http", label: "Generic HTTP · OpenAI compatible" },
   { value: "google", label: "Google" },
   { value: "microsoft", label: "Microsoft Azure" },
   { value: "minimax", label: "MiniMax" },
@@ -652,7 +657,7 @@ export function AgentStudioPanel({
 
       const tts = nestedRecord(pipeline, ["tts"]);
       const configuredTtsVendor = nestedString(tts, ["vendor"]) || "minimax";
-      const loadedTtsParams = nestedRecord(tts, ["params"]);
+      const loadedTtsParams = ttsFormParams(tts);
       setTtsVendor(configuredTtsVendor);
       setTtsParamsJson(providerParamsJson(loadedTtsParams));
       setTtsProviderValues(
@@ -881,6 +886,14 @@ export function AgentStudioPanel({
       );
     }
 
+    if (
+      purpose !== "baseline" &&
+      requiresOwnKey("tts", ttsVendor) &&
+      ttsCredential === MANAGED_CREDENTIAL
+    ) {
+      throw new Error("Generic HTTP TTS needs your own key. Choose a stored secret.");
+    }
+
     let variables: unknown;
     try {
       variables = JSON.parse(variablesJson || "{}");
@@ -924,6 +937,14 @@ export function AgentStudioPanel({
         ? { model: ttsModel.trim() }
         : {}),
     };
+
+    if (
+      purpose !== "baseline" &&
+      ttsVendor === "generic_http" &&
+      !isHttpEndpoint(ttsParams.url)
+    ) {
+      throw new Error("Generic HTTP TTS needs an http:// or https:// endpoint.");
+    }
 
     // v3 LLM input has typed url/model/style/headers/params; vendor extras go in params.
     const llmParams: Record<string, unknown> = isRecord(llmConfig.params)
@@ -998,7 +1019,7 @@ export function AgentStudioPanel({
         tts: withCredential(
           "tts",
           ttsVendor,
-          { vendor: ttsVendor, params: ttsParams },
+          ttsStage(ttsVendor, ttsParams),
           ttsCredential,
         ),
         ...(purpose === "create"
@@ -2149,7 +2170,9 @@ export function AgentStudioPanel({
                               Keep the saved BYOK credential
                             </option>
                           )}
-                          <option value={MANAGED_CREDENTIAL}>Agora managed</option>
+                          {!requiresOwnKey(type, vendor) && (
+                            <option value={MANAGED_CREDENTIAL}>Agora managed</option>
+                          )}
                           {secretOptions.map((reference) => (
                             <option key={reference} value={reference}>
                               {reference}

@@ -272,6 +272,19 @@ Resources: `agents`, `secrets` (id = set name), `numbers`, `campaigns`
 List routes pass through only `limit`, `cursor`, `order`, and for sessions
 `status`, `channel`, `started_after`, `started_before` (for campaigns `status`).
 
+### Agent editor
+
+- Updating an agent sends only the settings you changed. Settings the editor
+  does not show, such as tools, MCP servers and turn detection, stay as they
+  are. Choosing Agora managed for a provider clears its saved endpoint.
+- Your own key is sent as a secret reference under the name that provider uses,
+  for example `key` for Microsoft or `api_subscription_key` for Sarvam TTS.
+- **Generic HTTP** TTS connects any OpenAI-compatible speech service. It needs
+  an `http://` or `https://` endpoint and your own key. Everything else is
+  optional. The endpoint is stored in `pipeline.tts.url`, not in `params`.
+- Campaign recipients can be E.164 numbers or SIP usernames of up to 30
+  characters. Test calls need an E.164 number.
+
 ### Outbound test call
 
 1. The browser posts `to`, `agentId` (v3 agent UUID), and `phoneNumberId`
@@ -375,6 +388,7 @@ Run the full local validation:
 .venv/bin/python -m pytest -q server/tests
 cd client
 pnpm typecheck
+pnpm test    # needs Bun
 pnpm build
 ```
 

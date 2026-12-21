@@ -38,6 +38,11 @@ function credentialFieldNames(kind: ProviderKind, vendor: string): string[] {
     : [credentialFieldName(kind, vendor)];
 }
 
+// Vendors that never work with Agora-managed credentials.
+export function requiresOwnKey(kind: ProviderKind, vendor: string): boolean {
+  return kind === "tts" && vendor === "generic_http";
+}
+
 // Agents saved before the Vertex AI vendor was renamed use "google".
 export function llmVendorFromSaved(vendor: string): string {
   return vendor === "google" ? "vertexai" : vendor;
@@ -343,4 +348,26 @@ export const SPEAK_MAX_BYTES = 512;
 
 export function utf8ByteLength(value: string): number {
   return new TextEncoder().encode(value).length;
+}
+
+// Generic HTTP TTS keeps its endpoint in the stage url. The form edits it next
+// to the params, so these two functions move it in and out.
+export function ttsFormParams(stage: Record<string, unknown>): Record<string, unknown> {
+  const params = isRecord(stage.params) ? stage.params : {};
+  return stage.vendor === "generic_http" && typeof stage.url === "string"
+    ? { ...params, url: stage.url }
+    : params;
+}
+
+export function ttsStage(
+  vendor: string,
+  formParams: Record<string, unknown>,
+): Record<string, unknown> {
+  if (vendor !== "generic_http") return { vendor, params: formParams };
+  const { url, ...params } = formParams;
+  return { vendor, ...(url ? { url } : {}), params };
+}
+
+export function isHttpEndpoint(url: unknown): boolean {
+  return typeof url === "string" && /^https?:\/\/[^/]/i.test(url);
 }
