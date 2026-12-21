@@ -15,3 +15,18 @@ jobs:
 
   docker:
     uses: ./.github/workflows/docker.yml
+
+  # Schedules only fire from the default branch's copy of this file, so the
+  # scheduled run also starts the other quickstart line's own nightly. Runs
+  # only on schedule, so the dispatched run does not dispatch again.
+  dispatch-other-line:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    env:
+      # The v2 quickstart line.
+      OTHER_LINE: v2
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: gh workflow run nightly.yml --ref "$OTHER_LINE" -R "${{ github.repository }}"
