@@ -292,6 +292,9 @@ List routes pass through only `limit`, `cursor`, `order`, and for sessions
   the secret access key, plus an AWS region.
 - **Microsoft** ASR and TTS need your Azure region. **MiniMax** needs your group
   ID when you use your own key.
+- The SDKs save the LLM model as `pipeline.llm.model`, and this editor saves it in
+  `pipeline.llm.params.model`. The editor reads both and changes the one the agent
+  already uses.
 - **ARES** speech recognition accepts up to 128 optional keywords, sent in
   `pipeline.asr.params.keywords`. ARES always stays Agora managed.
 - Creating a secret set or a campaign sends an `Idempotency-Key` header, so a
