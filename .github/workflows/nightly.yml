@@ -11,12 +11,6 @@ permissions:
 
 jobs:
   tests:
-    # ci.yml's sdk-version job declares pull-requests: write, and a called
-    # workflow cannot ask for more than its caller grants. That job only runs
-    # on pull_request, so nothing here writes to a PR.
-    permissions:
-      contents: read
-      pull-requests: write
     uses: ./.github/workflows/ci.yml
 
   docker:
