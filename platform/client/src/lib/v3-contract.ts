@@ -25,18 +25,7 @@ export function credentialFieldName(kind: ProviderKind, vendor: string): string 
   return CREDENTIAL_FIELDS[kind][vendor] || "api_key";
 }
 
-// Amazon takes more than one field, so all of its names are listed here.
-const AMAZON_CREDENTIAL_FIELDS: Record<ProviderKind, string[]> = {
-  asr: ["access_key_id", "secret_access_key"],
-  llm: ["api_key", "access_key", "secret_key"],
-  tts: ["aws_access_key_id", "aws_secret_access_key"],
-};
-
-function credentialFieldNames(kind: ProviderKind, vendor: string): string[] {
-  return vendor === "amazon"
-    ? AMAZON_CREDENTIAL_FIELDS[kind]
-    : [credentialFieldName(kind, vendor)];
-}
+const ENDPOINT_PARAMS = ["url", "base_url", "ws_url", "uri"];
 
 // Vendors that never work with Agora-managed credentials.
 export function requiresOwnKey(kind: ProviderKind, vendor: string): boolean {
@@ -52,194 +41,143 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-// `pipeline.tts.model` is only returned in responses, so an update must never
-// send or clear it.
-const READ_ONLY_PATCH_PATHS = new Set(["pipeline.tts.model"]);
-// These variable settings are reset with false, their default, instead of null.
-const VARIABLE_BOOLEAN_FIELDS = new Set(["extract", "required"]);
-
-// JSON merge patch from the loaded agent to the edited one: keys that were
-// removed become null (variable booleans become false). Write-only
-// credentials are never cleared implicitly; a managed credential is sent as
-// `{ mode: "managed" }` with no `fields`.
-export function mergePatch(
-  previous: unknown,
-  next: Record<string, unknown>,
-  path: string[] = [],
-): Record<string, unknown> {
-  const patch: Record<string, unknown> = { ...next };
-  if (!isRecord(previous)) return patch;
-  const location = path.join(".");
-  // Switching `pipeline.mode` replaces the active variant (cascaded or
-  // realtime) as a whole, so the other mode's stages are not nulled.
-  if (location === "pipeline" && previous.mode !== next.mode) return patch;
-  const inVariable = path.length === 2 && path[0] === "variables";
-  for (const [key, value] of Object.entries(previous)) {
-    if (key === "credential") continue;
-    const childPath = [...path, key];
-    if (READ_ONLY_PATCH_PATHS.has(childPath.join("."))) continue;
-    const nextValue = next[key];
-    if (!(key in next)) {
-      if (value === null || value === undefined) continue;
-      patch[key] =
-        inVariable && VARIABLE_BOOLEAN_FIELDS.has(key) ? false : null;
-    } else if (isRecord(value) && isRecord(nextValue)) {
-      patch[key] = mergePatch(value, nextValue, childPath);
-    }
-  }
-  return patch;
-}
-
-const PIPELINE_STAGES = new Set(["asr", "llm", "tts"]);
+const asRecord = (value: unknown): Record<string, unknown> => (isRecord(value) ? value : {});
 
 function deepEqual(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
-  if (typeof a !== typeof b || a === null || b === null) return false;
-  if (Array.isArray(a) || Array.isArray(b)) {
-    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
-    return a.every((item, index) => deepEqual(item, b[index]));
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((item, index) => deepEqual(item, b[index]));
   }
-  if (typeof a === "object") {
-    const recA = a as Record<string, unknown>;
-    const recB = b as Record<string, unknown>;
-    const keysA = Object.keys(recA);
-    const keysB = Object.keys(recB);
-    if (keysA.length !== keysB.length) return false;
-    return keysA.every(
-      (key) => Object.prototype.hasOwnProperty.call(recB, key) && deepEqual(recA[key], recB[key]),
-    );
-  }
-  return false;
+  if (!isRecord(a) || !isRecord(b)) return false;
+  const keys = Object.keys(a);
+  return (
+    keys.length === Object.keys(b).length &&
+    keys.every((key) => key in b && deepEqual(a[key], b[key]))
+  );
 }
 
-// Compares the form as it was loaded with the form as edited, and returns a JSON
-// merge patch of the differences. Settings the form does not show (tools, MCP
-// servers, turn detection and so on) are in neither, so they are left alone.
+// Agora-managed credentials always use Agora's own endpoint, so drop any custom one.
+export function withoutEndpoints(stage: Record<string, unknown>): Record<string, unknown> {
+  const result = { ...stage };
+  delete result.url;
+  if (isRecord(result.params)) {
+    const params = { ...result.params };
+    for (const key of ENDPOINT_PARAMS) delete params[key];
+    result.params = params;
+  }
+  return result;
+}
+
+// JSON merge patch from one form snapshot to another: changed keys only, null for
+// removed keys. A credential is sent whole and never cleared, because its saved
+// values cannot be read back.
 export function diffAgentPatch(
-  baseline: Record<string, unknown>,
+  old: Record<string, unknown>,
   next: Record<string, unknown>,
   path: string[] = [],
 ): Record<string, unknown> {
-  const location = path.join(".");
-  const stage = path.length === 2 && path[0] === "pipeline" && PIPELINE_STAGES.has(path[1]);
+  const inStage = path.length === 2 && path[0] === "pipeline";
   const inVariable = path.length === 2 && path[0] === "variables";
-
-  if (
-    location === "pipeline" &&
-    baseline.mode !== undefined &&
-    next.mode !== undefined &&
-    baseline.mode !== next.mode
-  ) {
-    return mergePatch(baseline, next, path);
-  }
-  if (
-    stage &&
-    baseline.vendor !== undefined &&
-    next.vendor !== undefined &&
-    baseline.vendor !== next.vendor
-  ) {
-    const stagePatch = mergePatch(baseline, next, path);
-    if (location === "pipeline.tts") delete stagePatch.model;
-    if (isRecord(stagePatch.credential) && stagePatch.credential.mode === "managed") {
-      stagePatch.credential = { mode: "managed" };
-    }
-    return stagePatch;
-  }
-
-  const sanitizedNext =
-    location === "" && (!isRecord(next.pipeline) || Object.keys(next.pipeline).length === 0)
-      ? Object.fromEntries(Object.entries(next).filter(([key]) => key !== "pipeline"))
-      : next;
-
   const patch: Record<string, unknown> = {};
-  for (const [key, rawNext] of Object.entries(sanitizedNext)) {
-    const childPath = [...path, key];
-    if (READ_ONLY_PATCH_PATHS.has(childPath.join("."))) continue;
-    const nextVal =
-      stage && key === "credential" && isRecord(rawNext) && rawNext.mode === "managed"
-        ? { mode: "managed" }
-        : rawNext;
-    if (!(key in baseline)) {
-      patch[key] = nextVal;
-    } else if (deepEqual(baseline[key], nextVal)) {
-      continue;
-    } else if (isRecord(baseline[key]) && isRecord(nextVal) && !(stage && key === "credential")) {
-      const nested = diffAgentPatch(baseline[key] as Record<string, unknown>, nextVal, childPath);
+  for (const [key, value] of Object.entries(next)) {
+    const previous = old[key];
+    if (isRecord(previous) && isRecord(value) && !(inStage && key === "credential")) {
+      const nested = diffAgentPatch(previous, value, [...path, key]);
       if (Object.keys(nested).length > 0) patch[key] = nested;
-    } else {
-      patch[key] = nextVal;
+    } else if (!(key in old) || !deepEqual(previous, value)) {
+      patch[key] = value;
     }
   }
-
-  for (const [key, oldVal] of Object.entries(baseline)) {
-    if (stage && key === "credential") continue;
-    const childPath = [...path, key];
-    if (READ_ONLY_PATCH_PATHS.has(childPath.join("."))) continue;
-    if (location === "" && key === "pipeline") continue;
-    if (!(key in sanitizedNext)) {
-      if (oldVal === null || oldVal === undefined) continue;
-      patch[key] = inVariable && VARIABLE_BOOLEAN_FIELDS.has(key) ? false : null;
-    }
-  }
-
-  if (location === "" && "pipeline" in patch && (!isRecord(patch.pipeline) || Object.keys(patch.pipeline).length === 0)) {
-    delete patch.pipeline;
+  for (const [key, value] of Object.entries(old)) {
+    if (key in next || value === null || value === undefined) continue;
+    if (inStage && key === "credential") continue;
+    // A variable's flags are booleans that default to false.
+    patch[key] = inVariable && (key === "extract" || key === "required") ? false : null;
   }
   return patch;
 }
 
-// The merge patch for a saved agent. `saved` is the agent the API returned,
-// `baseline` is the form built from it, and `next` is the edited form.
-export function agentUpdatePatch(
+// Clears what the form cannot see but the edit makes invalid: the old provider's
+// settings after a vendor change, and a custom endpoint after a switch to managed
+// credentials. The API rejects null inside credential.fields, so none is sent.
+function finishStagePatch(
+  stage: ProviderKind,
+  patch: Record<string, unknown>,
   saved: Record<string, unknown>,
-  baseline: Record<string, unknown>,
   next: Record<string, unknown>,
 ): Record<string, unknown> {
-  const patch = diffAgentPatch(baseline, next);
-  if (
-    !isRecord(saved.pipeline) ||
-    !isRecord(baseline.pipeline) ||
-    !isRecord(next.pipeline) ||
-    !isRecord(patch.pipeline) ||
-    baseline.pipeline.mode !== next.pipeline.mode
-  ) {
-    return patch;
+  const rawVendor = typeof saved.vendor === "string" ? saved.vendor : "";
+  const savedVendor = stage === "llm" ? llmVendorFromSaved(rawVendor) : rawVendor;
+  const result = { ...patch };
+  if (rawVendor !== savedVendor) result.vendor = next.vendor;
+
+  if (savedVendor && savedVendor !== next.vendor) {
+    const params = diffAgentPatch(asRecord(saved.params), asRecord(next.params));
+    if (Object.keys(params).length > 0) result.params = params;
+    else delete result.params;
+    if (saved.url != null && !("url" in next)) result.url = null;
+    // The TTS stage's own model is read-only, so it is never sent.
+    if (stage !== "tts" && saved.model != null && !("model" in next)) result.model = null;
+    // Saved headers are never returned. Clear them so they don't reach the new provider.
+    if (stage !== "asr" && !("headers" in next)) result.headers = null;
   }
-  for (const kind of ["asr", "llm", "tts"] as const) {
-    const change = patch.pipeline[kind];
-    const nextStage = next.pipeline[kind];
-    const savedStage = saved.pipeline[kind];
-    const baselineStage = baseline.pipeline[kind];
-    if (!isRecord(change) || !isRecord(nextStage)) continue;
-    if (!isRecord(savedStage)) {
-      // The agent has no such stage yet, so a partial change is not enough.
-      patch.pipeline[kind] = nextStage;
-      continue;
-    }
-    let stage = change;
-    if (isRecord(baselineStage) && baselineStage.vendor !== nextStage.vendor) {
-      // Settings of the previous vendor must not reach the new one.
-      const { url, model, params } = savedStage;
-      stage = mergePatch({ url, model, params }, change, ["pipeline", kind]);
-      patch.pipeline[kind] = stage;
-    }
-    if (!isRecord(stage.credential)) continue;
-    if (stage.credential.mode === "managed") {
-      // A custom endpoint is only allowed with your own provider key.
-      if (typeof savedStage.url === "string") stage.url = null;
-    } else if (isRecord(savedStage.credential) && savedStage.credential.mode === "byok") {
-      // Saved field names are not returned. Clear the previous vendor's names.
-      const previous = credentialFieldNames(kind, String(savedStage.vendor ?? ""));
-      stage.credential = {
-        ...stage.credential,
-        fields: {
-          ...Object.fromEntries(previous.map((name) => [name, null])),
-          ...(isRecord(stage.credential.fields) ? stage.credential.fields : {}),
-        },
+
+  if (asRecord(next.credential).mode === "managed") {
+    if (saved.url != null) result.url = null;
+    const savedParams = asRecord(saved.params);
+    const endpoints = ENDPOINT_PARAMS.filter((key) => savedParams[key] != null);
+    if (endpoints.length > 0) {
+      result.params = {
+        ...asRecord(result.params),
+        ...Object.fromEntries(endpoints.map((key) => [key, null])),
       };
     }
   }
-  return patch;
+  return result;
+}
+
+// The PATCH body for a saved agent. It holds only what the user changed, so
+// settings the form does not show (tools, MCP servers, turn detection and so on)
+// keep their saved values. `baseline` is the form right after loading `saved`, and
+// `next` is the form now. `speechDefaults` is used only when the pipeline changes
+// to cascaded, because turn detection has a different shape in each mode.
+export function agentUpdatePatch({
+  saved,
+  baseline,
+  next,
+  speechDefaults,
+}: {
+  saved: Record<string, unknown>;
+  baseline: Record<string, unknown>;
+  next: Record<string, unknown>;
+  speechDefaults: Record<string, unknown>;
+}): Record<string, unknown> {
+  const patch = diffAgentPatch(baseline, next);
+  // The API rejects a null pipeline. Leaving it out keeps the saved one.
+  if (!isRecord(patch.pipeline)) {
+    delete patch.pipeline;
+    return patch;
+  }
+
+  const savedPipeline = asRecord(saved.pipeline);
+  const nextPipeline = asRecord(next.pipeline);
+  if (savedPipeline.mode !== nextPipeline.mode) {
+    // The API drops the old mode's stages itself, so send the new pipeline whole.
+    const pipeline: Record<string, unknown> = { ...speechDefaults, ...nextPipeline };
+    if (savedPipeline.silence_config != null) delete pipeline.silence_config;
+    return { ...patch, pipeline };
+  }
+
+  const pipeline: Record<string, unknown> = { ...patch.pipeline };
+  for (const stage of ["asr", "llm", "tts"] as const) {
+    const changes = pipeline[stage];
+    if (!isRecord(changes)) continue;
+    // Without a saved stage, a partial change is not enough.
+    pipeline[stage] = isRecord(savedPipeline[stage])
+      ? finishStagePatch(stage, changes, savedPipeline[stage], asRecord(nextPipeline[stage]))
+      : nextPipeline[stage];
+  }
+  return { ...patch, pipeline };
 }
 
 function parseCsvRows(value: string): string[][] {
@@ -368,8 +306,15 @@ export function ttsStage(
   return { vendor, ...(url ? { url } : {}), params };
 }
 
-export function isHttpEndpoint(url: unknown): boolean {
-  return typeof url === "string" && /^https?:\/\/[^/]/i.test(url);
+// Generic HTTP TTS runs on the user's own server, so Agora has no key for it.
+export function checkTtsStage(stage: Record<string, unknown>): void {
+  if (stage.vendor !== "generic_http") return;
+  if (asRecord(stage.credential).mode === "managed") {
+    throw new Error("Generic HTTP TTS needs a stored secret, not Agora managed credentials.");
+  }
+  if (typeof stage.url !== "string" || !stage.url.startsWith("https://")) {
+    throw new Error("Generic HTTP TTS requires an HTTPS endpoint.");
+  }
 }
 
 export const ARES_MAX_KEYWORDS = 128;

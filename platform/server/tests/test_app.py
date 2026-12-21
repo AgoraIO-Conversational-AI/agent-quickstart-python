@@ -428,7 +428,7 @@ def test_v3_agent_patch_accepts_editor_updates(upstream) -> None:
                 "params": {"language": "en-US", "keywords": None},
                 "credential": {
                     "mode": "byok",
-                    "fields": {"api_key": None, "key": "$secrets.providers.azure"},
+                    "fields": {"key": "$secrets.providers.azure"},
                 },
             },
             "tts": {

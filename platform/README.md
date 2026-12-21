@@ -277,11 +277,14 @@ List routes pass through only `limit`, `cursor`, `order`, and for sessions
 - Updating an agent sends only the settings you changed. Settings the editor
   does not show, such as tools, MCP servers and turn detection, stay as they
   are. Choosing Agora managed for a provider clears its saved endpoint.
+- An agent with a realtime (speech-to-speech) pipeline stays realtime when you
+  change its name or prompt. Changing its ASR, LLM or TTS settings switches it
+  to a cascaded pipeline.
 - Your own key is sent as a secret reference under the name that provider uses,
   for example `key` for Microsoft or `api_subscription_key` for Sarvam TTS.
 - **Generic HTTP** TTS connects any OpenAI-compatible speech service. It needs
-  an `http://` or `https://` endpoint and your own key. Everything else is
-  optional. The endpoint is stored in `pipeline.tts.url`, not in `params`.
+  an `https://` endpoint and your own key. Everything else is optional, and the
+  sample rate defaults to 24000. The endpoint is stored in `pipeline.tts.url`, not in `params`.
 - **ARES** speech recognition accepts up to 128 optional keywords, sent in
   `pipeline.asr.params.keywords`. ARES always stays Agora managed.
 - Campaign recipients can be E.164 numbers or SIP usernames of up to 30

@@ -40,13 +40,14 @@ import {
   agentUpdatePatch,
   aresStage,
   campaignContactsFromText,
+  checkTtsStage,
   credentialFieldName,
-  isHttpEndpoint,
   isRecord,
   llmVendorFromSaved,
   requiresOwnKey,
   ttsFormParams,
   ttsStage,
+  withoutEndpoints,
   type CampaignContact,
   type ProviderKind,
 } from "@/lib/v3-contract";
@@ -147,6 +148,21 @@ function choiceFromCredential(value: unknown): string {
     : MANAGED_CREDENTIAL;
 }
 
+// Defaults for new agents. The form does not show these, so updates leave them alone.
+const SPEECH_DEFAULTS = {
+  turn_detection: {
+    start_of_speech: { type: "vad", prefix_padding_ms: 800 },
+    end_of_speech: { type: "vad", silence_duration_ms: 480 },
+    interruption: { mode: "start_of_speech" },
+  },
+  silence_config: {
+    enabled: true,
+    action: "think",
+    content: "politely ask if the user is still online",
+    timeout_ms: 10000,
+  },
+};
+
 const DEFAULT_VARIABLES = {
   call_outcome: {
     type: "str",
@@ -215,7 +231,7 @@ const TTS_VENDORS = alphabetizeProviders([
   { value: "deepgram", label: "Deepgram" },
   { value: "elevenlabs", label: "ElevenLabs" },
   { value: "fishaudio", label: "Fish Audio" },
-  { value: "generic_http", label: "Generic HTTP · OpenAI compatible" },
+  { value: "generic_http", label: "Generic HTTP · OpenAI TTS compatible" },
   { value: "google", label: "Google" },
   { value: "microsoft", label: "Microsoft Azure" },
   { value: "minimax", label: "MiniMax" },
@@ -351,7 +367,6 @@ export function AgentStudioPanel({
   // only what differs between that form and the edited one.
   const loadedAgentRef = useRef<Record<string, unknown> | null>(null);
   const loadedFormBodyRef = useRef<Record<string, unknown> | null>(null);
-  const captureBaselineRef = useRef(false);
   const [loadedAgentVersion, setLoadedAgentVersion] = useState(0);
   const [savingCampaign, setSavingCampaign] = useState(false);
   const [campaignActionId, setCampaignActionId] = useState("");
@@ -575,7 +590,6 @@ export function AgentStudioPanel({
   const resetAgentDetailsState = useCallback((blank = false) => {
     loadedAgentRef.current = null;
     loadedFormBodyRef.current = null;
-    captureBaselineRef.current = false;
     setAgentName(blank ? "" : "Outbound concierge");
     setSystemPrompt(
       blank
@@ -616,7 +630,6 @@ export function AgentStudioPanel({
         pipeline: detail.pipeline ?? null,
       };
       loadedFormBodyRef.current = null;
-      captureBaselineRef.current = true;
       setLoadedAgentVersion((version) => version + 1);
       setAgentName(name);
       setSystemPrompt(detail.instructions || "");
@@ -624,13 +637,6 @@ export function AgentStudioPanel({
       setVariablesJson(JSON.stringify(detail.variables || {}, null, 2));
       const pipeline = detail.pipeline;
       if (!isRecord(pipeline)) return;
-      if (pipeline.mode === "realtime") {
-        setNotice({
-          kind: "warning",
-          message:
-            "This agent uses a realtime (speech-to-speech) pipeline. This editor works with cascaded pipelines, so saving here switches the agent to cascaded ASR, LLM and TTS.",
-        });
-      }
 
       const asr = nestedRecord(pipeline, ["asr"]);
       const configuredAsrVendor = nestedString(asr, ["vendor"]) || "ares";
@@ -694,7 +700,15 @@ export function AgentStudioPanel({
     let cancelled = false;
     void v3Fetch<AgentSummary>(`agents/${encodeURIComponent(selectedAgentId)}`)
       .then((detail) => {
-        if (!cancelled) applyAgentDetails(detail);
+        if (cancelled) return;
+        applyAgentDetails(detail);
+        if (detail.pipeline?.mode === "realtime") {
+          setNotice({
+            kind: "warning",
+            message:
+              "This agent uses a realtime (speech-to-speech) pipeline. The studio edits cascaded pipelines, so changing its ASR, LLM or TTS settings here switches it to cascaded.",
+          });
+        }
       })
       .catch((error) => {
         if (!cancelled) {
@@ -866,19 +880,17 @@ export function AgentStudioPanel({
     }
   }
 
-  // "create" includes the default turn detection and silence settings. "update"
-  // leaves them out, because the form does not show them. "baseline" is the same
-  // as "update" but skips the checks, to record a saved agent as it was loaded.
-  function buildAgentBody(
-    purpose: "create" | "update" | "baseline" = "create",
-  ): Record<string, unknown> {
-    if (purpose !== "baseline" && ttsVendor === "humeai") {
+  // `validate` is off when a saved agent is recorded as it was loaded.
+  function buildAgentBody({ validate = true } = {}): Record<string, unknown> & {
+    pipeline: Record<string, unknown>;
+  } {
+    if (validate && ttsVendor === "humeai") {
       throw new Error("Hume AI TTS is no longer supported. Select another TTS vendor.");
     }
     const usable = (choice: string) =>
       Boolean(choice) && (choice !== KEEP_CREDENTIAL || Boolean(selectedAgentId));
     if (
-      purpose !== "baseline" &&
+      validate &&
       (!usable(llmCredential) ||
         (asrVendor !== "ares" && !usable(asrCredential)) ||
         !usable(ttsCredential))
@@ -886,14 +898,6 @@ export function AgentStudioPanel({
       throw new Error(
         "Choose Agora managed or a stored secret for every provider.",
       );
-    }
-
-    if (
-      purpose !== "baseline" &&
-      requiresOwnKey("tts", ttsVendor) &&
-      ttsCredential === MANAGED_CREDENTIAL
-    ) {
-      throw new Error("Generic HTTP TTS needs your own key. Choose a stored secret.");
     }
 
     let variables: unknown;
@@ -941,21 +945,13 @@ export function AgentStudioPanel({
     };
 
     if (
-      purpose !== "baseline" &&
+      validate &&
       asrVendor === "ares" &&
       Array.isArray(asrParams.keywords) &&
       asrParams.keywords.length > ARES_MAX_KEYWORDS
     ) {
       throw new Error(`ARES accepts at most ${ARES_MAX_KEYWORDS} keywords.`);
     }
-    if (
-      purpose !== "baseline" &&
-      ttsVendor === "generic_http" &&
-      !isHttpEndpoint(ttsParams.url)
-    ) {
-      throw new Error("Generic HTTP TTS needs an http:// or https:// endpoint.");
-    }
-
     // v3 LLM input has typed url/model/style/headers/params; vendor extras go in params.
     const llmParams: Record<string, unknown> = isRecord(llmConfig.params)
       ? { ...llmConfig.params }
@@ -985,20 +981,21 @@ export function AgentStudioPanel({
       choice: string,
     ) => {
       const credential = credentialFromChoice(kind, vendor, choice);
-      if (choice !== MANAGED_CREDENTIAL) {
-        return credential ? { ...config, credential } : config;
-      }
+      if (!credential) return config;
       // v3 accepts a custom endpoint only with your own provider key.
-      const managed: Record<string, unknown> = { ...config, credential };
-      delete managed.url;
-      if (isRecord(managed.params)) {
-        const params = { ...managed.params };
-        delete params.url;
-        delete params.base_url;
-        managed.params = params;
-      }
-      return managed;
+      return {
+        ...(choice === MANAGED_CREDENTIAL ? withoutEndpoints(config) : config),
+        credential,
+      };
     };
+
+    const tts = withCredential(
+      "tts",
+      ttsVendor,
+      ttsStage(ttsVendor, ttsParams),
+      ttsCredential,
+    );
+    if (validate) checkTtsStage(tts);
 
     const greeting = greetingMessage.trim();
     return {
@@ -1022,46 +1019,20 @@ export function AgentStudioPanel({
                 asrCredential,
               ),
         llm: withCredential("llm", llmVendor, llm, llmCredential),
-        tts: withCredential(
-          "tts",
-          ttsVendor,
-          ttsStage(ttsVendor, ttsParams),
-          ttsCredential,
-        ),
-        ...(purpose === "create"
-          ? {
-              turn_detection: {
-                start_of_speech: { type: "vad", prefix_padding_ms: 800 },
-                end_of_speech: { type: "vad", silence_duration_ms: 480 },
-                interruption: { mode: "start_of_speech" },
-              },
-              silence_config: {
-                enabled: true,
-                action: "think",
-                content: "politely ask if the user is still online",
-                timeout_ms: 10000,
-              },
-            }
-          : {}),
+        tts,
       },
     };
   }
 
   // Records the form once a saved agent has been loaded into it.
   useEffect(() => {
-    if (!captureBaselineRef.current || !selectedAgentId) return;
-    captureBaselineRef.current = false;
-    let baseline: Record<string, unknown>;
+    if (!loadedAgentRef.current) return;
     try {
-      baseline = buildAgentBody("baseline");
+      loadedFormBodyRef.current = buildAgentBody({ validate: false });
     } catch {
-      return; // Saving then asks to load the agent again.
+      loadedFormBodyRef.current = null; // Saving then asks to reload the agent.
     }
-    const pipeline = loadedAgentRef.current?.pipeline;
-    if (!isRecord(pipeline)) delete baseline.pipeline;
-    else if (pipeline.mode === "realtime") baseline.pipeline = { mode: "realtime" };
-    loadedFormBodyRef.current = baseline;
-  }, [loadedAgentVersion, selectedAgentId]);
+  }, [loadedAgentVersion]);
 
   async function saveAgent(event: FormEvent) {
     event.preventDefault();
@@ -1072,7 +1043,7 @@ export function AgentStudioPanel({
       return;
     }
 
-    let body: Record<string, unknown>;
+    let body: ReturnType<typeof buildAgentBody>;
     try {
       body = buildAgentBody();
     } catch (error) {
@@ -1085,6 +1056,7 @@ export function AgentStudioPanel({
       return;
     }
     if (body.greeting === null) delete body.greeting;
+    body.pipeline = { ...body.pipeline, ...SPEECH_DEFAULTS };
 
     setSavingAgent(true);
     try {
@@ -1122,16 +1094,14 @@ export function AgentStudioPanel({
       const saved = loadedAgentRef.current;
       const baseline = loadedFormBodyRef.current;
       if (!saved || !baseline) {
-        throw new Error("Load the agent before saving changes.");
+        throw new Error("The agent has not finished loading. Reload the page and try again.");
       }
-      // A new cascaded pipeline also needs the default turn settings.
-      const editsPipeline =
-        isRecord(baseline.pipeline) && baseline.pipeline.mode === "cascaded";
-      const patch = agentUpdatePatch(
+      const patch = agentUpdatePatch({
         saved,
         baseline,
-        buildAgentBody(editsPipeline ? "update" : "create"),
-      );
+        next: buildAgentBody(),
+        speechDefaults: SPEECH_DEFAULTS,
+      });
       if (Object.keys(patch).length === 0) {
         setAgentFormDirty(false);
         setNotice({ kind: "success", placement, message: "No changes to save." });
@@ -2119,7 +2089,7 @@ export function AgentStudioPanel({
                             onChange={setAsrProviderValues}
                           />
                           <p className="text-muted-foreground text-xs">
-                            Words ARES should recognize more reliably, separated by commas. Up to {ARES_MAX_KEYWORDS}.
+                            Optional. Names and terms ARES should listen for, separated by commas, up to {ARES_MAX_KEYWORDS}.
                           </p>
                         </div>
                       ) : (
