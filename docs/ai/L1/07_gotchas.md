@@ -23,7 +23,7 @@
 ## Doc / Code Drift
 
 - Per-module `AGENTS.md` / `ARCHITECTURE.md` under `web/` and `server/` were removed. Use repo-root `ARCHITECTURE.md`, `AGENTS.md`, and `docs/ai/L1/` as the maintained entry points.
-- When reconciling older notes with the code, watch for: no `useAgoraConnection` hook (lifecycle is inline in `LandingPage.tsx` / `ConversationComponent.tsx`), Turbopack mentions vs `web/package.json` using `next dev --webpack`, and FastAPI session APIs (`create_async_session`, error mapping via `_to_http_error`) vs outdated snippets.
+- When reconciling older notes with the code, watch for: no `useAgoraConnection` hook (lifecycle is inline in `LandingPage.tsx` / `ConversationComponent.tsx`), Turbopack mentions vs `web/package.json` using `next dev --webpack`, and FastAPI session APIs (`create_async_session`, `session.stop` / `client.stop_agent`, error mapping via `_to_http_error`) vs outdated snippets that still show `advanced_features`, or `parameters`.
 
 Until stale copies reappear elsewhere, prefer code + `docs/ai/` as the source of truth.
 
@@ -47,7 +47,9 @@ Until stale copies reappear elsewhere, prefer code + `docs/ai/` as the source of
 
 ## One Token String, Concrete UID
 
-The quickstart deliberately uses `generate_convo_ai_token` for both RTC and RTM to keep setup simple. That only works after FastAPI has resolved a concrete user UID. Do not pass `0` through to RTM login or RTM renewal.
+The quickstart deliberately uses one `generate_client_token` string for both RTC and RTM to keep setup simple. That only works after FastAPI has resolved a concrete user UID. Do not pass `0` through to RTM login or RTM renewal.
+
+The client token is RTC + RTM only. Do not switch `/get_config` back to `generate_convo_ai_token` or any token that adds the ConvoAI service: that would let the browser call the Conversational AI REST API. ConvoAI-service tokens stay server-side.
 
 ## FastAPI Agent Is a Module-Level Singleton (and Holds Sessions)
 
@@ -72,7 +74,11 @@ The fake server replaces `Agent` with `FakeAgent` and is started by `verify:loca
 
 ## Server-Side Agent Flags
 
-RTM delivery, tool enablement, metrics, error messages, and data channel settings belong in `server/src/agent.py`. The browser only consumes the resulting events; it should not invent server-side agent parameters.
+Agent session settings belong in `server/src/agent.py`. The browser only consumes the resulting events; it should not invent server-side agent parameters.
+
+## v3 Sessions Reject Legacy Flags
+
+`agent.py` uses v3 ephemeral sessions (`create_async_session`). v3 rejects `advanced_features` (`enable_rtm`, `enable_tools`), `parameters` (`data_channel`, `enable_error_message`, `enable_metrics`, `audio_scenario`), and `expires_in`; `audio_scenario` is a session argument instead. RTM is the only data channel and is always on (server-selected), so transcripts and agent state still arrive over RTM. Agent metrics and error events are not delivered on v3 sessions, so the web metrics and error UI stay empty. The quickstart exposes no routes for the SDK session's `say()`, `inject()`, and `interrupt()`. `tests/test_agent.py` asserts `advanced_features` and `parameters` stay unset.
 
 ## No `Co-Authored-By` in Commit Messages
 
@@ -82,7 +88,7 @@ The repo's git history is human-authored. Keep it that way — see `AGENTS.md` "
 
 Pass `rtmEngine` directly to `AgoraVoiceAI.init`; the old nested `rtmConfig` is no longer supported. Install from the repository root with Bun and commit the root `bun.lock`. `@types/bun` supplies types for the existing `bun:test` files.
 
-UIKit 1.1.0 declares an optional Toolkit ^1.2.0 peer. Bun resolves a separate Toolkit 1.2.0 for UIKit while the app uses 2.10.0. Passing type checks and a production build does not establish live session compatibility; verify transcript, agent state, metrics, and teardown in a real call before shipping.
+UIKit 1.1.0 declares an optional Toolkit ^1.2.0 peer. Bun resolves a separate Toolkit 1.2.0 for UIKit while the app uses 2.10.0. Passing type checks and a production build does not establish live session compatibility; verify transcript, agent state, and teardown in a real call before shipping (metrics are not delivered on v3 sessions).
 
 ## Related Deep Dives
 

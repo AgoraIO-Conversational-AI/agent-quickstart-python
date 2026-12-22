@@ -24,7 +24,8 @@ The sections below (Start Here, Patterns, Anti-Patterns, etc.) remain the canoni
 - Frontend: Next.js 16, React 19, TypeScript, Tailwind CSS, `agora-rtc-react`, `agora-rtm`, `agora-agent-client-toolkit`, and `agora-agent-uikit`
 - Backend: Python FastAPI in `server`
 - Web API facade: Next rewrites in `web/next.config.ts`
-- Auth: Token007 generated from `AGORA_APP_ID` and `AGORA_APP_CERTIFICATE`
+- Auth: Token007 generated from `AGORA_APP_ID` and `AGORA_APP_CERTIFICATE`; client tokens from `/get_config` are RTC + RTM only (no ConvoAI service)
+- Agent SDK pinned in `server/requirements.txt`. Use ephemeral RTC sessions.
 - Default agent config: managed Deepgram STT, OpenAI LLM, and MiniMax TTS
 
 ## Supported Modes
@@ -62,7 +63,7 @@ The sections below (Start Here, Patterns, Anti-Patterns, etc.) remain the canoni
 ## Patterns
 
 - Keep the web client calling `/api/*`; hide backend placement behind Next rewrites.
-- Keep token generation behavior in the Python backend.
+- Keep token generation behavior in the Python backend. Tokens returned to clients stay RTC + RTM only.
 - Keep RTC client creation StrictMode-safe.
 - Keep transcript speaker mapping based on actual UIDs, not heuristics.
 - Keep managed-provider defaults unless a change intentionally adds a custom provider path.
@@ -127,6 +128,8 @@ bun run verify
 - Do not assume Zustand or a separate client-side store exists.
 - Do not require third-party vendor API keys unless the code introduces a non-managed path.
 - Do not move token generation into the web app.
+- Do not return ConvoAI-service tokens to the browser (for example from `generate_convo_ai_token`).
+- Do not add `advanced_features`, `parameters`, or `expires_in` to the agent session; v3 rejects them.
 - Do not change `/api/*` ownership without updating README, architecture docs, root `AGENTS.md`, and the relevant `docs/ai/L1/` files.
 
 ## Done Criteria
@@ -146,7 +149,7 @@ Before finishing a change:
 
 - **Format:** `type: description` or `type(scope): description`
 - **Types:** `feat:` (new feature), `fix:` (bug fix), `chore:` (maintenance, version bumps), `test:` (test additions/changes), `docs:` (documentation)
-- **Scoped variant:** `feat(scope):`, `fix(scope):` — e.g. `feat(server): enable_metrics`
+- **Scoped variant:** `feat(scope):`, `fix(scope):` — e.g. `feat(server): add stop fallback`
 - **Lowercase after prefix** — `feat: add feature`, not `feat: Add feature`
 - **Present tense** — "add feature", not "added feature"
 - **PR number appended** — `feat: add feature (#123)`
@@ -159,6 +162,7 @@ Before finishing a change:
 
 ### General rules
 
+- Open v2 changes against `v2` and v3 changes against `v3` (or `main` once v3 is merged there). CI rejects a PR whose SDK version doesn't match its base branch.
 - **No AI tool names** — never mention claude, cursor, copilot, cody, aider, gemini, codex, chatgpt, or gpt-3/4 in commit messages or PR descriptions.
 - **No Co-Authored-By trailers** — omit AI attribution lines.
 - **No `--no-verify`** — let git hooks run normally.

@@ -80,8 +80,8 @@ await rtmClient.logout()
 | `user.transcription` | User speech-to-text |
 | `assistant.transcription` | Agent response text |
 | `message.interrupt` | Interrupt message |
-| `message.metrics` | Performance metrics |
-| `message.error` | Error message |
+| `message.metrics` | Performance metrics (not delivered on v3 sessions) |
+| `message.error` | Error message (not delivered on v3 sessions) |
 
 ## Agent States
 
@@ -96,7 +96,7 @@ await rtmClient.logout()
 ## Important Notes
 
 1. RTM login may return error code -10017 indicating already logged in
-2. RTM is used as the data channel (`"data_channel": "rtm"` in backend config)
+2. RTM is the only data channel for v3 sessions and is always on (server-selected); the backend sets no `data_channel` or `enable_rtm` flag, and there are no RTC data streams
 3. All RTM message parsing is handled by `AgoraVoiceAI` — no manual parsing needed
 4. RTM must be initialized before `AgoraVoiceAI.init()`
 

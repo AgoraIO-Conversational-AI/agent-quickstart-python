@@ -174,11 +174,18 @@ export default function LandingPage() {
 	);
 
 	const handleEndConversation = async () => {
+		setError(null);
 		if (agoraData?.agentId) {
 			try {
 				await stopAgent(agoraData.agentId);
 			} catch (nextError) {
 				console.error("Failed to stop agent:", nextError);
+				const reason =
+					nextError instanceof Error ? nextError.message : String(nextError);
+				// Shown on the pre-call card. The agent's idle timeout is the backstop.
+				setError(
+					`Could not stop the agent: ${reason}. It may keep running until its idle timeout.`,
+				);
 			}
 		}
 

@@ -9,3 +9,4 @@ docs/
 .github/
 .git/
 *.md
+platform/

@@ -21,15 +21,16 @@ Mark `AGORA_APP_CERTIFICATE` as a sensitive secret in whichever host runs the Py
 
 ## Token Issuance
 
-- `server.py` `get_config` calls `generate_convo_ai_token(GenerateConvoAITokenOptions(..., token_expire=3600))`.
-- The same token grants RTC and RTM privileges; missing, zero, and negative UIDs are replaced with a generated UID before minting so RTM can log in with the token subject.
-- Sessions also carry `expires_in=3600` in `create_async_session`, so an idle session aligns with token expiry.
+- `server.py` `get_config` calls `generate_client_token(app_id=..., app_certificate=..., channel_name=..., uid=..., token_expire=3600)` from `agora_agent`.
+- The token grants RTC and RTM privileges only; missing, zero, and negative UIDs are replaced with a generated UID before minting so RTM can log in with the token subject.
+- Policy: tokens returned to the browser must be RTC + RTM only. The client token carries no ConvoAI service, so it cannot call the Conversational AI REST API. The SDK signs ConvoAI-service credentials for REST calls server-side; never return them to a client. `tests/test_server.py` decodes the `/get_config` token and asserts its services are exactly RTC and RTM.
+- Sessions set `max_duration=3600` (a one-hour hard stop) and `idle_timeout=30`. The ephemeral session path rejects `expires_in`.
 
 ## Token Renewal
 
 - The client listens for `token-privilege-will-expire` on the RTC engine.
 - It calls `getConfig()` twice (RTC UID + stored UID) and renews each client.
-- If renewal fails, the next failure surfaces through `MESSAGE_ERROR` on RTM or RTC disconnect events.
+- If renewal fails, the next failure surfaces through RTC/RTM connection events. (`MESSAGE_ERROR` agent error events are not delivered on v3 sessions.)
 
 ## CORS
 

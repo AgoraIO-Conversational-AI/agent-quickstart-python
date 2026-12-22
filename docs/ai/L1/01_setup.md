@@ -57,10 +57,11 @@ fastapi>=0.100.0
 uvicorn>=0.20.0
 requests>=2.31.0
 python-dotenv>=1.0.0
-agora-agents>=2.9.0
+agora-agents==3.0.0b1
+socksio>=1.0.0
 ```
 
-The SDK requires version 2.9.0 or later.
+`server/requirements.txt` pins `agora-agents==3.0.0b1`, the v3 beta, which includes `generate_client_token`. The client needs no region: `area` is optional and defaults to global.
 
 ## Quick Commands
 

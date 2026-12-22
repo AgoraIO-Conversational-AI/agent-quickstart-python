@@ -8,7 +8,7 @@ class FakeAgent:
     def __init__(self):
         self.started_agent_ids = set()
 
-    async def start(self, channel_name: str, agent_uid: int, user_uid: int, output_audio_codec=None):
+    async def start(self, channel_name: str, agent_uid: int, user_uid: int):
         if not channel_name or agent_uid <= 0 or user_uid <= 0:
             raise ValueError("channel_name, agent_uid, and user_uid must be valid")
 
@@ -27,6 +27,9 @@ class FakeAgent:
 
 
 def main():
+    # Read PORT first: importing server loads server/.env, which overrides it.
+    port = int(os.getenv("PORT", "8000"))
+
     server_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     src_root = os.path.join(server_root, "src")
     if src_root not in sys.path:
@@ -36,7 +39,6 @@ def main():
 
     server_module.agent = FakeAgent()
 
-    port = int(os.getenv("PORT", "8000"))
     uvicorn.run(server_module.app, host="127.0.0.1", port=port)
 
 

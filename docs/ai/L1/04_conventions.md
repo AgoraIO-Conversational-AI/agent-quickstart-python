@@ -30,10 +30,10 @@ There is **no ESLint config file** in `web/` — Biome is the only TS/JS linter.
 
 | Model                    | Lives in           | Fields                                        |
 | ------------------------ | ------------------ | --------------------------------------------- |
-| `StartAgentRequest`      | `server/src/server.py` | `channelName`, `rtcUid`, `userUid`, optional `parameters` |
+| `StartAgentRequest`      | `server/src/server.py` | `channelName`, `rtcUid`, `userUid`             |
 | `StopAgentRequest`       | `server/src/server.py` | `agentId`                                    |
 
-`StartAgentRequest.parameters` is optional — `server.py` only reads `output_audio_codec` from it.
+`StartAgentRequest` has no `parameters` field. Extra JSON fields (such as a legacy `parameters.output_audio_codec`) are ignored by pydantic; v3 sessions have no field for an output codec.
 
 ## JSON Contract Style
 
@@ -59,9 +59,9 @@ There is **no ESLint config file** in `web/` — Biome is the only TS/JS linter.
 
 ## Testing
 
-- Python: no pytest harness today. `bun run verify:backend` runs `py_compile` so syntax regressions surface; it does not execute imports or catch runtime SDK/env failures.
+- Python: `pytest tests -v` in `server/` (deps in `requirements.txt` + `requirements-dev.txt`; CI runs it). The suite needs no Agora cloud: it covers `Agent.start` session arguments (`audio_scenario="chorus"`, no `advanced_features`/`parameters`), stop, already-ended, and failed-stop handling, and `/get_config`, including decoding the token to assert its services are exactly RTC + RTM. `bun run verify:backend` only runs `py_compile` so syntax regressions surface; it does not execute imports or catch runtime SDK/env failures.
 - TS: no Vitest harness. The verification suite has **four layers** (see `docs/ai/L1/L2/verification_scripts.md`): Python compile, contract harness (`verify-api-contracts.ts`), rewrite stub (`verify-local-proxy.ts`), and FakeAgent FastAPI smoke (`verify-local-fastapi.ts`). The `verify:web:build` step rounds them out.
-- Add Python tests under `server/tests/` if you introduce them; nothing currently imports from such a path.
+- Add Python tests under `server/tests/`; `conftest.py` provides a `FakeAgent`-backed FastAPI `client` fixture.
 
 ## File Naming
 
