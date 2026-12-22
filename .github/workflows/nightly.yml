@@ -25,8 +25,8 @@ jobs:
     permissions:
       actions: write
     env:
-      # Becomes main once v3 is merged there.
-      OTHER_LINE: v3
+      # main is the v3 quickstart line.
+      OTHER_LINE: main
       GH_TOKEN: ${{ github.token }}
     steps:
       - run: gh workflow run nightly.yml --ref "$OTHER_LINE" -R "${{ github.repository }}"
