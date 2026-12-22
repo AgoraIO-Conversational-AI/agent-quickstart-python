@@ -79,6 +79,14 @@ If `AGENT_BACKEND_URL` is unset/empty, **no rewrites register** — the client c
 | TTS   | `MiniMaxTTS` | `model="speech_2_6_turbo"`, `voice_id="English_captivating_female1"`        |
 | VAD   | Agora        | Tunable `turn_detection` dict with start/end mode and timing thresholds    |
 
+Set `AGORA_AREA` to your project's Console region (`US` by default; the Agora CLI sets it for you). Some Console regions use different default providers and need your own `LLM_API_KEY` and `TTS_API_KEY`. For those regions `Agent._build_vendors()` returns:
+
+| Stage | Vendor | Config highlights |
+| ----- | ------ | ----------------- |
+| STT   | `FengmingSTT` | Agora-managed, no key |
+| LLM   | `AliyunLLM` | `LLM_API_KEY` required; `LLM_URL` default `https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions`, `LLM_MODEL` default `qwen-plus` |
+| TTS   | `MiniMaxTTS` (regional variant) | `TTS_API_KEY` required; `TTS_MODEL` default `speech-01-turbo`, `TTS_VOICE_ID` default `female-shaonv`, `sample_rate=16000` |
+
 Agent parameters: `data_channel="rtm"`, `enable_error_message=True`, `enable_metrics=True`. Advanced features: `{"enable_rtm": True, "enable_tools": True}`. Session options: `enable_string_uid=False`, `idle_timeout=30`, `expires_in=3600`.
 
 ## Why This Shape

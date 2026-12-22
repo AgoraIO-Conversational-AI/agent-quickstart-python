@@ -102,7 +102,12 @@ Primary backend env file: [`server/.env.example`](server/.env.example).
 | `AGORA_APP_ID` | ✅ | — | Agora Console -> Project -> App ID |
 | `AGORA_APP_CERTIFICATE` | ✅ | — | Agora Console -> Project -> App Certificate (server only) |
 | `PORT` |  | `8000` | FastAPI server port |
+| `AGORA_AREA` |  | `US` | Your project's Console region. The Agora CLI sets it for you |
+| `LLM_API_KEY`, `TTS_API_KEY` | Some regions | — | Your own provider keys, needed in Console regions that use different default providers |
+| `LLM_URL`, `LLM_MODEL`, `TTS_MODEL`, `TTS_VOICE_ID` |  | Provider defaults | Optional overrides for those providers |
 | `AGENT_BACKEND_URL` (web deploy) | ✅ | — | Required in deployed `web` app when proxying to external FastAPI |
+
+Set `AGORA_AREA` to your project's Console region (`US` by default; the Agora CLI sets it for you). Some Console regions use different default providers and need your own `LLM_API_KEY` and `TTS_API_KEY`. The backend reports a missing key at startup.
 
 > **Default vs BYOK** — this quickstart defaults to Agora-managed STT + LLM + TTS in the backend. Enable BYOK by uncommenting provider blocks in `server/src/agent.py` and adding matching keys.
 

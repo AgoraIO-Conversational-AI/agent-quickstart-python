@@ -16,8 +16,10 @@ from agora_agent.agentkit import Agent as AgoraAgent
 from agora_agent.agentkit.vendors import OpenAI, DeepgramSTT, MiniMaxTTS
 
 # --- at __init__ time ---
+self.area = parse_area(os.getenv("AGORA_AREA"))  # Area.US when unset
+self.regional = ...  # provider keys, only for regions that need them
 self.client = AsyncAgora(
-    area=Area.US,
+    area=self.area,
     app_id=self.app_id,
     app_certificate=self.app_certificate,
 )
@@ -147,11 +149,15 @@ bun run verify:local:fastapi
 bun run verify:web:api
 ```
 
+## Console Region (`AGORA_AREA`)
+
+Set `AGORA_AREA` to your project's Console region (`US` by default; the Agora CLI sets it for you). Some Console regions use different default providers and need your own `LLM_API_KEY` and `TTS_API_KEY`. In those regions `Agent._build_vendors()` swaps the managed chain for Fengming STT (no key), Aliyun LLM (`LLM_URL`, `LLM_MODEL` default `qwen-plus`) and the regional MiniMax TTS (`TTS_MODEL` default `speech-01-turbo`, `TTS_VOICE_ID` default `female-shaonv`, 16 kHz). Every other agent option stays the same. `parse_area` and `load_regional_providers` in `agent.py` raise `ValueError` for an unknown value or a missing key.
+
 ## Failure Modes
 
 | Symptom                                                | Cause                                                                  |
 | ------------------------------------------------------ | ---------------------------------------------------------------------- |
-| Routes return `500 Service not properly configured`    | Missing `AGORA_APP_ID` or `AGORA_APP_CERTIFICATE`; `Agent()` raises `ValueError` at import and `agent` stays `None`. |
+| Routes return `500 Service not properly configured`    | Missing `AGORA_APP_ID` or `AGORA_APP_CERTIFICATE`, an unknown `AGORA_AREA`, or a missing `LLM_API_KEY` / `TTS_API_KEY` in a region that needs them; `Agent()` raises `ValueError` at import and `agent` stays `None`. The startup log names the variable. |
 | `400` from `/startAgent` on a valid request            | `Agent.start` raised `ValueError` — usually missing UID fields.         |
 | Agent joins but never speaks                           | TTS BYOK key missing or wrong `voice_id`.                                |
 | Agent state stuck in `IDLE`                            | `enable_rtm` missing from `advanced_features` or RTM not subscribed yet. |
