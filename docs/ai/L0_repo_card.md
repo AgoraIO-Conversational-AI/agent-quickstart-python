@@ -16,6 +16,11 @@
 | Recipe Version | `1.0.0`                                                             |
 | Recipe Status | `experimental`                                                       |
 
+## Branches
+
+- `main`: v3 quick start. No region setting; one general host (`https://agents.api.agora.io`) serves all regions.
+- `v2`: maintained v2 quick start with `AGORA_AREA` (default `US`). Some Console regions switch to region-appropriate providers that need `LLM_API_KEY` and `TTS_API_KEY`. It still receives fixes and is maintained long term.
+
 ## L1 — Summaries
 
 The Audience column helps agents prioritise: **Use** = consuming the quickstart's behavior, **Maintain** = modifying internals.
