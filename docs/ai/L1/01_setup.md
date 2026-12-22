@@ -2,6 +2,8 @@
 
 > Local environment for the two-process Python + Next.js quickstart: prerequisites, env vars, and verification commands wired through the root `package.json` and `web/scripts/`.
 
+For V3, use `agora quickstart create` with `--ref main` or `git clone --branch main`. The repository default can point to `v2`. See the [setup commands](../../../README.md#run-it).
+
 ## Prerequisites
 
 - **Python** ≥ 3.10 (README + `server/README.md`).

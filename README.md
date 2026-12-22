@@ -13,7 +13,7 @@ Build a production-style voice agent with a Next.js web client and Python FastAP
 - **RTC voice agent** is the CLI default. Follow the instructions below using your App ID and App Certificate.
 - **[Platform quickstart](platform/README.md)** manages saved agents, secrets, phone numbers and campaigns. Run `cd platform` and follow its setup using `AGORA_APP_ID` and server-side `AGORA_CUSTOMER_ID` and `AGORA_CUSTOMER_SECRET`. Outbound calls can reach real phone numbers.
 
-Each app has its own dependencies and environment file. Run one at a time to avoid port conflicts. For the previous RTC quickstart, pass `--ref v2` to `agora quickstart create`.
+Each app has its own dependencies and environment file. Run one at a time to avoid port conflicts. For the maintained V2 RTC quickstart, pass `--ref v2` to `agora quickstart create`.
 
 ## Prerequisites
 
@@ -32,10 +32,13 @@ Install the CLI (skip if already installed), scaffold the Python quickstart, ins
    agora login
    ```
 
-2. **Scaffold and run** (replace `my-python-demo` with your own project name):
+2. **Scaffold and run**
+
+   Use `--ref main` to get the V3 quickstart. Replace `my-agent-demo` with your Agora project name or ID.
+   If you need a new project, run `agora project create my-agent-demo --feature rtc --feature convoai` after signing in.
 
    ```bash
-   agora init my-python-demo --template python
+   agora quickstart create my-python-demo --template python --ref main --project my-agent-demo
    cd my-python-demo
    bun run setup
    bun run dev
@@ -51,13 +54,13 @@ RTC sessions are ephemeral. The browser's `agent_id` identifies the running sess
 
 ### Working from a clone of this repository
 
-Use this path if you already cloned **this** repo:
+Clone `main` for V3. If you already have a clone, check the branch with `git branch --show-current`. Replace `my-agent-demo` with your project name or ID.
 
 ```bash
-git clone https://github.com/AgoraIO-Conversational-AI/agent-quickstart-python.git
+git clone --branch main https://github.com/AgoraIO-Conversational-AI/agent-quickstart-python.git
 cd agent-quickstart-python
 agora login
-agora project use <your-project>
+agora project use my-agent-demo
 bun run setup
 agora quickstart env write .
 bun run doctor:local

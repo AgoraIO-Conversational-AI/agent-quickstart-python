@@ -4,6 +4,8 @@ Agora Conversational AI Agent service built with FastAPI.
 
 ## Quick Start
 
+For the V3 backend, start from the `main` branch. The `v2` branch uses the V2 SDK.
+
 Use the repo-root [README.md](../README.md) for the normal full-stack local flow. This document is for working on the Python backend module directly.
 
 Recommended from the repo root.
