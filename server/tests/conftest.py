@@ -20,6 +20,17 @@ FAKE_ENV = {
     "AGORA_APP_CERTIFICATE": "fedcba9876543210fedcba9876543210",
 }
 
+# Region settings a developer shell might carry; tests set them explicitly.
+REGION_ENV_KEYS = (
+    "AGORA_AREA",
+    "LLM_API_KEY",
+    "LLM_URL",
+    "LLM_MODEL",
+    "TTS_API_KEY",
+    "TTS_MODEL",
+    "TTS_VOICE_ID",
+)
+
 
 @pytest.fixture
 def fake_env(monkeypatch):
@@ -29,6 +40,8 @@ def fake_env(monkeypatch):
     monkeypatch.setattr(dotenv, "load_dotenv", lambda *a, **k: False)
     for key, value in FAKE_ENV.items():
         monkeypatch.setenv(key, value)
+    for key in REGION_ENV_KEYS:
+        monkeypatch.delenv(key, raising=False)
     return dict(FAKE_ENV)
 
 

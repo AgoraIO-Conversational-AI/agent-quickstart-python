@@ -110,3 +110,135 @@ def test_stop_uses_active_session_then_falls_back(fake_env, monkeypatch):
 
     asyncio.run(instance.stop("unknown-id"))
     assert fallback_calls == ["unknown-id"]
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        (None, "US"),
+        ("", "US"),
+        ("US", "US"),
+        ("us", "US"),
+        (" EU ", "EU"),
+        ("ap", "AP"),
+        ("CN", "CN"),
+        ("cn", "CN"),
+        ("NORTH_AMERICA", "US"),
+        ("europe", "EU"),
+        ("ASIA_PACIFIC", "AP"),
+        ("CHINA", "CN"),
+    ],
+)
+def test_parse_area(fake_env, value, expected):
+    agent = _fresh_agent_module()
+    from agora_agent import Area
+
+    assert agent.parse_area(value) == getattr(Area, expected)
+
+
+def test_parse_area_rejects_unknown_value(fake_env):
+    agent = _fresh_agent_module()
+    with pytest.raises(ValueError) as excinfo:
+        agent.parse_area("MARS")
+    message = str(excinfo.value)
+    for name in ("MARS", "US", "EU", "AP", "CN"):
+        assert name in message
+
+
+def test_agent_rejects_unknown_area(fake_env, monkeypatch):
+    monkeypatch.setenv("AGORA_AREA", "MARS")
+    agent = _fresh_agent_module()
+    with pytest.raises(ValueError, match="AGORA_AREA"):
+        agent.Agent()
+
+
+def test_agent_defaults_to_us(fake_env):
+    agent = _fresh_agent_module()
+    from agora_agent import Area
+
+    instance = agent.Agent()
+    assert instance.area == Area.US
+    assert instance.regional is None
+
+
+def test_regional_area_requires_provider_keys(fake_env, monkeypatch):
+    monkeypatch.setenv("AGORA_AREA", "CN")
+    agent = _fresh_agent_module()
+    with pytest.raises(ValueError) as excinfo:
+        agent.Agent()
+    assert "LLM_API_KEY" in str(excinfo.value)
+    assert "TTS_API_KEY" in str(excinfo.value)
+
+    monkeypatch.setenv("LLM_API_KEY", "llm-key")
+    with pytest.raises(ValueError) as excinfo:
+        agent.Agent()
+    assert "TTS_API_KEY" in str(excinfo.value)
+    assert "LLM_API_KEY" not in str(excinfo.value)
+
+
+def _capture_start(agent, monkeypatch):
+    captured = {}
+
+    class FakeSession:
+        async def start(self):
+            return "test-agent-id"
+
+    def fake_create_async_session(self, **kwargs):
+        captured["stt"] = self.stt
+        captured["llm"] = self.llm
+        captured["tts"] = self.tts
+        return FakeSession()
+
+    from agora_agent.agentkit import Agent as AgoraAgent
+
+    monkeypatch.setattr(AgoraAgent, "create_async_session", fake_create_async_session)
+    instance = agent.Agent()
+    asyncio.run(instance.start(channel_name="ch", agent_uid=111, user_uid=222))
+    return captured
+
+
+def test_default_area_uses_managed_providers(fake_env, monkeypatch):
+    agent = _fresh_agent_module()
+    captured = _capture_start(agent, monkeypatch)
+
+    assert captured["stt"]["vendor"] == "deepgram"
+    assert captured["llm"]["params"]["model"] == "gpt-4o-mini"
+    assert "api_key" not in captured["llm"]
+    assert captured["tts"]["vendor"] == "minimax"
+
+
+def test_regional_area_uses_regional_providers(fake_env, monkeypatch):
+    monkeypatch.setenv("AGORA_AREA", "cn")
+    monkeypatch.setenv("LLM_API_KEY", "llm-key")
+    monkeypatch.setenv("TTS_API_KEY", "tts-key")
+    agent = _fresh_agent_module()
+    captured = _capture_start(agent, monkeypatch)
+
+    assert captured["stt"] == {"vendor": "fengming"}
+    assert captured["llm"]["vendor"] == "aliyun"
+    assert captured["llm"]["api_key"] == "llm-key"
+    assert captured["llm"]["url"] == "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
+    assert captured["llm"]["params"]["model"] == "qwen-plus"
+    tts_params = captured["tts"]["params"]
+    assert captured["tts"]["vendor"] == "minimax"
+    assert tts_params["key"] == "tts-key"
+    assert tts_params["model"] == "speech-01-turbo"
+    assert tts_params["voice_setting"]["voice_id"] == "female-shaonv"
+    assert tts_params["audio_setting"] == {"sample_rate": 16000}
+
+
+def test_regional_area_honors_overrides(fake_env, monkeypatch):
+    monkeypatch.setenv("AGORA_AREA", "CN")
+    monkeypatch.setenv("LLM_API_KEY", "llm-key")
+    monkeypatch.setenv("TTS_API_KEY", "tts-key")
+    monkeypatch.setenv("LLM_URL", "https://llm.example.com/v1/chat/completions")
+    monkeypatch.setenv("LLM_MODEL", "qwen-max")
+    monkeypatch.setenv("TTS_MODEL", "speech-02-turbo")
+    monkeypatch.setenv("TTS_VOICE_ID", "male-qn-qingse")
+    agent = _fresh_agent_module()
+    captured = _capture_start(agent, monkeypatch)
+
+    assert captured["llm"]["url"] == "https://llm.example.com/v1/chat/completions"
+    assert captured["llm"]["params"]["model"] == "qwen-max"
+    assert captured["tts"]["params"]["model"] == "speech-02-turbo"
+    assert captured["tts"]["params"]["voice_setting"]["voice_id"] == "male-qn-qingse"

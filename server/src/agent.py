@@ -10,7 +10,14 @@ from typing import Any, Dict, Optional
 
 from agora_agent import Area, AsyncAgora
 from agora_agent.agentkit import Agent as AgoraAgent
-from agora_agent.agentkit.vendors import DeepgramSTT, MiniMaxTTS, OpenAI
+from agora_agent.agentkit.vendors import (
+    AliyunLLM,
+    DeepgramSTT,
+    FengmingSTT,
+    MiniMaxCNTTS,
+    MiniMaxTTS,
+    OpenAI,
+)
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -22,6 +29,58 @@ If you do not know a specific fact about Agora, say so plainly and suggest check
 """
 
 DEFAULT_GREETING = "Hi there! I'm Ada, your virtual assistant from Agora. How can I help?"
+
+# AGORA_AREA is your project's Console region. Unset means US.
+AREA_BY_NAME = {
+    "US": Area.US,
+    "NORTH_AMERICA": Area.US,
+    "EU": Area.EU,
+    "EUROPE": Area.EU,
+    "AP": Area.AP,
+    "ASIA_PACIFIC": Area.AP,
+    "CN": Area.CN,
+    "CHINA": Area.CN,
+}
+
+# Provider defaults for Console regions that need your own LLM and TTS keys.
+REGIONAL_LLM_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
+REGIONAL_LLM_MODEL = "qwen-plus"
+REGIONAL_TTS_MODEL = "speech-01-turbo"
+REGIONAL_TTS_VOICE_ID = "female-shaonv"
+REGIONAL_TTS_SAMPLE_RATE = 16000
+
+
+def parse_area(value: Optional[str]) -> Area:
+    """Read an AGORA_AREA value. Empty means US."""
+    name = (value or "").strip().upper()
+    if not name:
+        return Area.US
+    if name not in AREA_BY_NAME:
+        supported = ", ".join(sorted(AREA_BY_NAME))
+        raise ValueError(f"Unsupported AGORA_AREA '{value}'. Use one of: {supported}.")
+    return AREA_BY_NAME[name]
+
+
+def load_regional_providers() -> Dict[str, str]:
+    """Read the provider settings for regions that need your own keys."""
+    providers = {
+        "llm_api_key": os.getenv("LLM_API_KEY", "").strip(),
+        "llm_url": os.getenv("LLM_URL", "").strip() or REGIONAL_LLM_URL,
+        "llm_model": os.getenv("LLM_MODEL", "").strip() or REGIONAL_LLM_MODEL,
+        "tts_api_key": os.getenv("TTS_API_KEY", "").strip(),
+        "tts_model": os.getenv("TTS_MODEL", "").strip() or REGIONAL_TTS_MODEL,
+        "tts_voice_id": os.getenv("TTS_VOICE_ID", "").strip() or REGIONAL_TTS_VOICE_ID,
+    }
+    missing = [
+        name
+        for name, key in (("LLM_API_KEY", "llm_api_key"), ("TTS_API_KEY", "tts_api_key"))
+        if not providers[key]
+    ]
+    if missing:
+        raise ValueError(
+            f"This AGORA_AREA uses your own provider keys; set {' and '.join(missing)} in server/.env"
+        )
+    return providers
 
 
 class Agent:
@@ -40,8 +99,11 @@ class Agent:
         if not self.app_id or not self.app_certificate:
             raise ValueError("AGORA_APP_ID and AGORA_APP_CERTIFICATE are required")
 
+        self.area = parse_area(os.getenv("AGORA_AREA"))
+        self.regional = load_regional_providers() if self.area == Area.CN else None
+
         self.client = AsyncAgora(
-            area=Area.US,
+            area=self.area,
             app_id=self.app_id,
             app_certificate=self.app_certificate,
         )
@@ -64,18 +126,7 @@ class Agent:
         if user_uid <= 0:
             raise ValueError("user_uid is required and cannot be empty")
 
-        # Default managed path: DeepgramSTT + OpenAI + MiniMaxTTS.
-        llm = OpenAI(
-            model="gpt-4o-mini",
-            greeting_message=self.greeting,
-            failure_message="Please wait a moment.",
-            max_history=15,
-            max_tokens=1024,
-            temperature=0.7,
-            top_p=0.95,
-        )
-        stt = DeepgramSTT(model="nova-3", language="en")
-        tts = MiniMaxTTS(model="speech_2_6_turbo", voice_id="English_captivating_female1")
+        stt, llm, tts = self._build_vendors()
 
         # Optional BYOK example: replace the STT block above and set DEEPGRAM_API_KEY.
         # stt = DeepgramSTT(api_key=os.getenv("DEEPGRAM_API_KEY"), model="nova-3", language="en")
@@ -187,6 +238,44 @@ class Agent:
             "channel_name": channel_name,
             "status": "started",
         }
+
+    def _build_vendors(self):
+        """Return the STT, LLM and TTS vendors for the configured AGORA_AREA."""
+        if self.regional is not None:
+            # Some Console regions use different default providers with your own keys.
+            stt = FengmingSTT()
+            llm = AliyunLLM(
+                api_key=self.regional["llm_api_key"],
+                base_url=self.regional["llm_url"],
+                model=self.regional["llm_model"],
+                greeting_message=self.greeting,
+                failure_message="Please wait a moment.",
+                max_history=15,
+                max_tokens=1024,
+                temperature=0.7,
+                top_p=0.95,
+            )
+            tts = MiniMaxCNTTS(
+                key=self.regional["tts_api_key"],
+                model=self.regional["tts_model"],
+                voice_id=self.regional["tts_voice_id"],
+                sample_rate=REGIONAL_TTS_SAMPLE_RATE,
+            )
+            return stt, llm, tts
+
+        # Default managed path: DeepgramSTT + OpenAI + MiniMaxTTS.
+        llm = OpenAI(
+            model="gpt-4o-mini",
+            greeting_message=self.greeting,
+            failure_message="Please wait a moment.",
+            max_history=15,
+            max_tokens=1024,
+            temperature=0.7,
+            top_p=0.95,
+        )
+        stt = DeepgramSTT(model="nova-3", language="en")
+        tts = MiniMaxTTS(model="speech_2_6_turbo", voice_id="English_captivating_female1")
+        return stt, llm, tts
 
     async def stop(self, agent_id: str) -> None:
         """Stop a running agent. Falls back to the stateless client path."""
